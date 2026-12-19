@@ -1,0 +1,203 @@
+@import "tailwindcss";
+@import "@fontsource-variable/unbounded";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+
+@theme {
+  --font-titel: "Unbounded Variable", "IBM Plex Sans", sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-tiefsee: #0a0f1e;
+  --color-flaeche: #111829;
+  --color-flaeche-hoch: #182137;
+  --color-linie: rgb(140 160 220 / 0.13);
+  --color-linie-stark: rgb(140 160 220 / 0.24);
+  --color-text: #e6ecff;
+  --color-leise: #8a96b8;
+  --color-still: #5d6889;
+
+  --color-glut: #5ee6ff;
+  --color-violett: #9b7bff;
+
+  /* Datenreihen, geprüft gegen #111829 (Helligkeitsband, Farbsehschwäche, Kontrast) */
+  --color-reihe-1: #1cb0cf;
+  --color-reihe-2: #9b7bff;
+  --color-reihe-3: #e2679a;
+  --color-reihe-4: #7fa62a;
+
+  /* Zustand, nie als Datenreihe */
+  --color-gut: #4be3a1;
+  --color-warn: #ffb547;
+  --color-alarm: #ff5c7a;
+
+  --radius-paneel: 20px;
+  --radius-zeile: 10px;
+}
+
+:root {
+  color-scheme: dark;
+  background: var(--color-tiefsee);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 0;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgb(94 230 255 / 0.09), transparent 60%),
+    radial-gradient(900px 700px at 100% 110%, rgb(155 123 255 / 0.1), transparent 60%),
+    var(--color-tiefsee);
+  background-attachment: fixed;
+}
+
+/* Feines Messraster als Hintergrund des Hauptbereichs */
+.raster {
+  background-image:
+    linear-gradient(rgb(140 160 220 / 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(140 160 220 / 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.glas {
+  background: linear-gradient(180deg, rgb(24 33 55 / 0.78), rgb(17 24 41 / 0.72));
+  border: 1px solid var(--color-linie);
+  border-radius: var(--radius-paneel);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.04),
+    0 24px 60px -30px rgb(0 0 0 / 0.7);
+}
+
+.zahl {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-glut);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Autofill färbt Felder gelb: Grund auf die Schrift beschneiden. Die Felder sind durchsichtig, der Kasten liegt außen. */
+input.feld:-webkit-autofill, input.feld:autofill {
+  filter: none;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: var(--color-text);
+  caret-color: var(--color-text);
+}
+
+::selection {
+  background: rgb(94 230 255 / 0.28);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(140 160 220 / 0.25) transparent;
+}
+
+@keyframes puls {
+  0% { transform: scale(1); opacity: 0.7; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+.puls::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: puls 1.8s ease-out infinite;
+}
+
+@keyframes kreisen {
+  to { transform: rotate(360deg); }
+}
+
+/* Markdown-Vorschau */
+.prosa { max-width: 76ch; line-height: 1.65; color: #d4dbf2; }
+.prosa h1, .prosa h2, .prosa h3 { color: var(--color-text); font-weight: 600; line-height: 1.3; margin: 1.6em 0 0.6em; }
+.prosa h1 { font-family: var(--font-titel); font-size: 1.45rem; font-weight: 500; margin-top: 0.2em; }
+.prosa h2 { font-size: 1.15rem; }
+.prosa h3 { font-size: 1rem; }
+.prosa p, .prosa ul, .prosa ol { margin: 0.7em 0; }
+.prosa ul { list-style: disc; padding-left: 1.3em; }
+.prosa ol { list-style: decimal; padding-left: 1.3em; }
+.prosa li { margin: 0.25em 0; }
+.prosa li::marker { color: var(--color-still); }
+.prosa a { color: var(--color-glut); text-decoration: underline; text-decoration-color: rgb(94 230 255 / 0.35); text-underline-offset: 3px; }
+.prosa code { font-family: var(--font-mono); font-size: 0.86em; background: rgb(140 160 220 / 0.1); padding: 0.1em 0.35em; border-radius: 5px; color: #cfe9ff; }
+.prosa pre { background: #0c1222; border: 1px solid var(--color-linie); border-radius: 10px; padding: 0.9em 1em; overflow-x: auto; }
+.prosa pre code { background: none; padding: 0; }
+.prosa strong { color: var(--color-text); font-weight: 600; }
+.prosa blockquote { border-left: 2px solid var(--color-violett); padding-left: 1em; color: var(--color-leise); }
+.prosa hr { border: 0; border-top: 1px solid var(--color-linie); margin: 2em 0; }
+.prosa table { border-collapse: collapse; font-size: 0.92em; }
+.prosa th, .prosa td { border-bottom: 1px solid var(--color-linie); padding: 0.4em 0.8em 0.4em 0; text-align: left; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Chat-Tab: Zeitleiste und Markdown der Antworten. Der Zeilenabstand liegt in einer Ebene unter den Utilities,
+   damit pt-3 und Co. am Element gewinnen; die Markdown-Regeln bleiben ohne Ebene, damit sie .prosa überschreiben. */
+@layer components {
+  .chat-zeile { padding-block: 5px; }
+}
+.chat-verlauf .chat-zeile::before {
+  content: ""; position: absolute; left: 9.5px; top: 0; bottom: 0; width: 1px; background: var(--color-linie);
+}
+.chat-verlauf .chat-nutzer::before { display: none; }
+.chat-verlauf > .chat-zeile:first-child::before { top: 14px; }
+
+.chat-prosa { max-width: none; font-size: 14.5px; line-height: 1.62; }
+/* Lesbare Zeilenlänge für Fließtext, auch in sehr breiter Spalte; Code, Diffs und Ausgaben füllen die Spalte */
+.chat-prosa > :is(p, ul, ol, h1, h2, h3, h4, blockquote) { max-width: 96ch; }
+.chat-prosa > :first-child { margin-top: 0; }
+.chat-prosa > :last-child { margin-bottom: 0; }
+.chat-prosa p, .chat-prosa ul, .chat-prosa ol { margin: 0.5em 0; }
+.chat-prosa h1, .chat-prosa h2 { font-family: var(--font-titel); font-weight: 500; letter-spacing: -0.01em; margin: 1.3em 0 0.5em; }
+.chat-prosa h1 { font-size: 1.2rem; }
+.chat-prosa h2 { font-size: 1.05rem; }
+.chat-prosa h3, .chat-prosa h4 { font-size: 0.98rem; font-weight: 600; margin: 1.1em 0 0.4em; color: var(--color-text); }
+.chat-prosa li { margin: 0.18em 0; }
+.chat-prosa li > ul, .chat-prosa li > ol { margin: 0.2em 0; }
+.chat-prosa ul ul { list-style: circle; }
+.chat-prosa pre { background: #0a1020; padding: 0.75em 1em; font-size: 12.5px; line-height: 1.55; }
+.chat-prosa pre code { font-size: inherit; color: #d4dcf5; }
+.chat-prosa code { font-size: 0.85em; }
+.chat-prosa a:not([href]) { color: inherit; text-decoration: none; }
+.chat-prosa table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; border: 1px solid var(--color-linie); border-radius: 10px; margin: 0.8em 0; }
+.chat-prosa thead th { background: rgb(140 160 220 / 0.07); color: var(--color-text); font-weight: 600; }
+.chat-prosa th, .chat-prosa td { padding: 0.45em 0.9em; border-bottom: 1px solid var(--color-linie); vertical-align: top; }
+.chat-prosa tbody tr:last-child td { border-bottom: 0; }
+.chat-prosa th + th, .chat-prosa td + td { border-left: 1px solid var(--color-linie); }
+.chat-prosa a:hover { text-decoration-color: var(--color-glut); }
+
+/* Schreibmarke, solange die Antwort noch wächst */
+.chat-schreibt > :is(p, h1, h2, h3, h4):last-child::after,
+.chat-schreibt > :is(ul, ol):last-child > li:last-child::after {
+  content: ""; display: inline-block; width: 7px; height: 1.05em; margin-left: 3px; vertical-align: -0.18em;
+  background: var(--color-glut); border-radius: 1px; box-shadow: 0 0 8px var(--color-glut); animation: schreibmarke 1.05s steps(2, start) infinite;
+}
+@keyframes schreibmarke { to { visibility: hidden; } }
+
+.prosa .verweis {
+  color: #c7b8ff;
+  background: rgb(155 123 255 / 0.1);
+  border-radius: 6px;
+  padding: 0.05em 0.4em;
+  white-space: nowrap;
+}
