@@ -4,8 +4,8 @@ import type { Stand } from "../daten.ts";
 export type Lauf = Stand["team"]["laeufe"][number];
 export type Familie = Lauf["familie"];
 
-/** Der Kopf der Sitzung (Haupttranskript): häufigstes Modell und Tokens */
-export interface Kopf { familie: Familie; modell: string | null; tokens: Lauf["tokens"] }
+/** Der Kopf der Sitzung (Haupttranskript): zuletzt antwortendes Modell, Tokens gesamt und je Modellfamilie */
+export interface Kopf { familie: Familie; modell: string | null; tokens: Lauf["tokens"]; jeFamilie: Partial<Record<Familie, Lauf["tokens"]>> }
 
 export const FAMILIEN: Familie[] = ["fable", "opus", "sonnet", "haiku", "andere"];
 

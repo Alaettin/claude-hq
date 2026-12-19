@@ -1,5 +1,5 @@
 // Team-Seitenleiste am Claude-Tab: Subagenten der Sitzung mit Rolle, Modell, Zustand, Dauer und Tokens.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../daten.ts";
 import { dauer, kurz } from "../format.ts";
 import { zuSubagent } from "../terminal/chat-sprung.ts";
@@ -51,9 +51,12 @@ export function TeamLeiste({ sitzung, tab }: { sitzung: string | null; ordner: s
   if (!laeufe) return <p className="p-4 text-[13px] text-leise">Lade das Team</p>;
   if (laeufe.length === 0) {
     return (
-      <p className="p-4 text-[13px] leading-relaxed text-leise">
-        Noch keine Delegation in dieser Sitzung. Gibt Fable eine Aufgabe an eine Rolle ab, steht sie hier mit Modell und Verbrauch.
-      </p>
+      <div className="flex h-full min-h-0 flex-col">
+        <p className="min-h-0 flex-1 p-4 text-[13px] leading-relaxed text-leise">
+          Noch keine Delegation in dieser Sitzung. Gibt der Kopf eine Aufgabe an eine Rolle ab, steht sie hier mit Modell und Verbrauch.
+        </p>
+        {kopf && <div className="border-t border-linie px-4 py-3"><KopfVerteilung kopf={kopf} /></div>}
+      </div>
     );
   }
 
@@ -68,7 +71,6 @@ export function TeamLeiste({ sitzung, tab }: { sitzung: string | null; ordner: s
   };
   const jeFamilie = new Map<Familie, number>();
   for (const l of laeufe) jeFamilie.set(l.familie, (jeFamilie.get(l.familie) ?? 0) + summe(l.tokens));
-  const gesamt = [...jeFamilie.values()].reduce((a, b) => a + b, 0) || 1;
   const laufend = laeufe.filter((l) => !l.fertig).length;
 
   return (
@@ -99,29 +101,48 @@ export function TeamLeiste({ sitzung, tab }: { sitzung: string | null; ordner: s
         </ul>
       )}
       <div className="border-t border-linie px-4 py-3">
-        {kopf && (
-          <div className="mb-3 flex items-center justify-between text-[12px]"
-            title="Der Kopf zählt jede Runde den ganzen Verlauf neu mit (Cache-Lesen), deshalb die große Zahl.">
-            <span className="flex items-center gap-2"><span className="text-leise">Kopf</span><ModellMarke familie={kopf.familie} /></span>
-            <span className="zahl text-leise">{kurz(summe(kopf.tokens))}</span>
-          </div>
-        )}
-        <div className="mb-2 text-[12px] text-leise">{kopf ? "Team" : "Tokens je Modell"}</div>
-        <div className="flex h-2 overflow-hidden rounded-full bg-white/[0.05]" role="img"
-          aria-label={FAMILIEN.filter((f) => jeFamilie.has(f)).map((f) => `${FAMILIE[f].wort} ${Math.round((jeFamilie.get(f)! / gesamt) * 100)} Prozent`).join(", ")}>
-          {FAMILIEN.filter((f) => jeFamilie.has(f)).map((f) => (
-            <span key={f} className="h-full border-r-2 border-[#080d1a] last:border-r-0" style={{ width: `${(jeFamilie.get(f)! / gesamt) * 100}%`, background: FAMILIE[f].farbe }} />
-          ))}
-        </div>
-        <ul className="mt-2 space-y-1">
-          {FAMILIEN.filter((f) => jeFamilie.has(f)).map((f) => (
-            <li key={f} className="flex items-center justify-between text-[12px]">
-              <ModellMarke familie={f} />
-              <span className="zahl text-leise">{kurz(jeFamilie.get(f)!)}</span>
-            </li>
-          ))}
-        </ul>
+        {kopf && <KopfVerteilung kopf={kopf} />}
+        <Verteilung titel={kopf ? "Team" : "Tokens je Modell"} jeFamilie={jeFamilie} />
       </div>
+    </div>
+  );
+}
+
+/** Tokens je Modellfamilie als Balken mit Liste darunter; gleiche Darstellung für Kopf und Team */
+function Verteilung({ titel, rechts, jeFamilie, title }: { titel: string; rechts?: ReactNode; jeFamilie: Map<Familie, number>; title?: string }) {
+  const da = FAMILIEN.filter((f) => jeFamilie.has(f));
+  const gesamt = [...jeFamilie.values()].reduce((a, b) => a + b, 0) || 1;
+  return (
+    <div title={title}>
+      <div className="mb-2 flex items-center justify-between text-[12px] text-leise"><span>{titel}</span>{rechts}</div>
+      <div className="flex h-2 overflow-hidden rounded-full bg-white/[0.05]" role="img"
+        aria-label={`${titel}: ${da.map((f) => `${FAMILIE[f].wort} ${Math.round((jeFamilie.get(f)! / gesamt) * 100)} Prozent`).join(", ")}`}>
+        {da.map((f) => (
+          <span key={f} className="h-full border-r-2 border-[#080d1a] last:border-r-0" style={{ width: `${(jeFamilie.get(f)! / gesamt) * 100}%`, background: FAMILIE[f].farbe }} />
+        ))}
+      </div>
+      <ul className="mt-2 space-y-1">
+        {da.map((f) => (
+          <li key={f} className="flex items-center justify-between text-[12px]">
+            <ModellMarke familie={f} />
+            <span className="zahl text-leise">{kurz(jeFamilie.get(f)!)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Kopf der Sitzung: Tokens je Modell wie beim Team; rechts das Modell, das gerade antwortet */
+function KopfVerteilung({ kopf }: { kopf: Kopf }) {
+  const jeFamilie = new Map<Familie, number>();
+  for (const f of FAMILIEN) if (kopf.jeFamilie?.[f]) jeFamilie.set(f, summe(kopf.jeFamilie[f]!));
+  if (jeFamilie.size === 0) return null;
+  return (
+    <div className="mb-4">
+      <Verteilung titel="Kopf" jeFamilie={jeFamilie}
+        title="Der Kopf zählt jede Runde den ganzen Verlauf neu mit (Cache-Lesen), deshalb die großen Zahlen."
+        rechts={<span className="flex items-center gap-1.5">jetzt <ModellMarke familie={kopf.familie} /></span>} />
     </div>
   );
 }

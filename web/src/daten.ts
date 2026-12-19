@@ -39,6 +39,19 @@ export async function standNeuLaden(frisch = true) {
   const s = await api<Stand>(frisch ? "/api/stand?frisch=1" : "/api/stand");
   aktuell = { ...s, live: aktuell?.live ?? s.live };
   melden();
+  return s;
+}
+
+// Der Server liefert beim Nachladen erst den letzten fertigen Stand und liest im Hintergrund neu ein, wenn der
+// älter als 15 s ist (ein Scan dauert rund 2,5 s). Kam ein alter Stand, nach kurzer Pause den neuen abholen.
+const ALT_AB_MS = 15_000;
+const NACHFRAGE_MS = 4_000;
+async function nachladen() {
+  const s = await standNeuLaden(false);
+  if (Date.now() - s.erstellt > ALT_AB_MS) {
+    await new Promise((r) => setTimeout(r, NACHFRAGE_MS));
+    await standNeuLaden(false);
+  }
 }
 
 let quelle: EventSource | null = null;
@@ -51,7 +64,7 @@ function liveVerbinden() {
     melden();
   });
   // Dateien und Befunde ändern sich, während Claude arbeitet: alle zwei Minuten nachladen, nur bei sichtbarem Fenster
-  setInterval(() => { if (document.visibilityState === "visible") void standNeuLaden(false).catch(() => {}); }, 120_000);
+  setInterval(() => { if (document.visibilityState === "visible") void nachladen().catch(() => {}); }, 120_000);
 }
 
 export function useStand(): Stand {

@@ -151,9 +151,10 @@ export async function laeufeDerSitzung(sitzung: string): Promise<Lauf[]> {
   return ordner ? laeufeIn(ordner, sitzung) : [];
 }
 
-export interface Kopf { familie: Familie; modell: string | null; tokens: TokenSumme }
+// familie und modell: das zuletzt antwortende Modell; jeFamilie trennt die Tokens nach Modell, falls mitten in der Sitzung gewechselt wurde
+export interface Kopf { familie: Familie; modell: string | null; tokens: TokenSumme; jeFamilie: Partial<Record<Familie, TokenSumme>> }
 
-// Der Kopf der Sitzung: häufigstes Modell und Tokens aus dem Haupttranskript, null ohne Transkript
+// Der Kopf der Sitzung aus dem Haupttranskript, null ohne Transkript
 export async function kopfDerSitzung(sitzung: string): Promise<Kopf | null> {
   const ordner = await ordnerDerSitzung(sitzung);
   if (!ordner) return null;
@@ -163,8 +164,10 @@ export async function kopfDerSitzung(sitzung: string): Promise<Kopf | null> {
   let e = eintraege.get(voll);
   if (!e) { e = neuerEintrag(voll, ordner); eintraege.set(voll, e); }
   await aktualisiere(e, st.size);
-  const modell = Object.entries(e.modelle).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  return { familie: familie(modell), modell, tokens: { ...e.tokens } };
+  const modell = e.letztesModell;
+  const jeFamilie: Kopf["jeFamilie"] = {};
+  for (const [m, t] of Object.entries(e.jeModell)) plus((jeFamilie[familie(m)] ??= leer()), t);
+  return { familie: familie(modell), modell, tokens: { ...e.tokens }, jeFamilie };
 }
 
 export const teuerGeerbt = (l: Lauf) => l.modellGenannt === false && (l.familie === "fable" || l.familie === "opus");

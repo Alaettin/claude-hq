@@ -66,16 +66,19 @@ describe("Läufe", () => {
     expect(await laeufeDerSitzung(`../c--projekt/${SITZUNG}`)).toEqual([]);
   });
 
-  it("Kopf aus dem Haupttranskript, null ohne Transkript", async () => {
+  it("Kopf aus dem Haupttranskript: Modellwechsel zeigt das neue Modell, Tokens je Modell getrennt; null ohne Transkript", async () => {
     const ordner = path.join(w.claude, "projects", "c--projekt");
     expect(await kopfDerSitzung(SITZUNG)).toBeNull();
     await fs.mkdir(ordner, { recursive: true });
-    const zeilen = [antwort("k1", "claude-fable-5-2", "2026-12-19T09:00:00Z", 7), antwort("k2", "claude-fable-5-2", "2026-12-19T09:05:00Z", 3), antwort("k3", "claude-haiku-5-5", "2026-12-19T09:06:00Z", 1)];
+    // Zwei Fable-Antworten, dann Wechsel auf Opus: die Mehrheit ist Fable, der Kopf ist jetzt Opus
+    const synthetisch = JSON.stringify({ type: "assistant", timestamp: "2026-12-19T09:07:00Z", message: { id: "s1", model: "<synthetic>", usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: "text", text: "x" }] } });
+    const zeilen = [antwort("k1", "claude-fable-5-2", "2026-12-19T09:00:00Z", 7), antwort("k2", "claude-fable-5-2", "2026-12-19T09:05:00Z", 3), antwort("k3", "claude-opus-5-5", "2026-12-19T09:06:00Z", 1), synthetisch];
     await fs.writeFile(path.join(ordner, `${SITZUNG}.jsonl`), zeilen.join("\n") + "\n");
     const k = await kopfDerSitzung(SITZUNG);
-    expect(k).toMatchObject({ familie: "fable", modell: "claude-fable-5-2" });
+    expect(k).toMatchObject({ familie: "opus", modell: "claude-opus-5-5" });
     expect(k!.tokens.ein).toBe(11);
     expect(k!.tokens.aus).toBe(30);
+    expect(k!.jeFamilie).toEqual({ fable: { ein: 10, aus: 20, cacheLesen: 0, cacheSchreiben: 0 }, opus: { ein: 1, aus: 10, cacheLesen: 0, cacheSchreiben: 0 } });
   });
 
   it("Route liefert laeufe und kopf", async () => {

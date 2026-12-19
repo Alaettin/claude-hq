@@ -24,6 +24,9 @@ export interface Verlaufseintrag {
   tage: Record<string, TokenSumme>;
   werkzeuge: Record<string, number>;
   modelle: Record<string, number>;
+  // Tokens je Modell und das zuletzt antwortende Modell: Wechsel mitten in der Sitzung (/model, Auswahl im Chat)
+  jeModell: Record<string, TokenSumme>;
+  letztesModell: string | null;
   // interner Lesestand
   pos: number;
   letzteNachricht: string | null;
@@ -82,13 +85,19 @@ export function verarbeiteVerlaufszeile(e: Verlaufseintrag, zeile: string) {
   e.letzteNachricht = id;
   addiere(e.tokens, o.message.usage);
   if (Number.isFinite(t)) addiere((e.tage[tagVon(t)] ??= leer()), o.message.usage);
-  if (o.message.model) e.modelle[o.message.model] = (e.modelle[o.message.model] ?? 0) + 1;
+  const m = o.message.model;
+  if (m) e.modelle[m] = (e.modelle[m] ?? 0) + 1;
+  // "<synthetic>" sind Meldungen von Claude Code selbst, kein Modell
+  if (m && m !== "<synthetic>") {
+    addiere((e.jeModell[m] ??= leer()), o.message.usage);
+    e.letztesModell = m;
+  }
 }
 
 export function neuerEintrag(datei: string, ordner: string): Verlaufseintrag {
   return {
     id: path.basename(datei, ".jsonl"), datei, ordner, cwd: null, titel: null, prompt: null, beginn: null, ende: null,
-    groesse: 0, nachrichten: 0, tokens: leer(), tage: {}, werkzeuge: {}, modelle: {}, pos: 0, letzteNachricht: null,
+    groesse: 0, nachrichten: 0, tokens: leer(), tage: {}, werkzeuge: {}, modelle: {}, jeModell: {}, letztesModell: null, pos: 0, letzteNachricht: null,
   };
 }
 
@@ -125,8 +134,8 @@ export async function verlauf(cachePfad = path.join(wurzeln().hq, "index.json"))
       const datei = path.join(w.transkripte, ordner, n);
       let st;
       try { st = await fsp.stat(datei); } catch { continue; }
-      // Einträge aus einer älteren Fassung ohne cwd einmal neu lesen
-      const e = cache[datei] && "cwd" in cache[datei] ? cache[datei] : neuerEintrag(datei, ordner);
+      // Einträge aus einer älteren Fassung ohne cwd oder ohne Tokens je Modell einmal neu lesen
+      const e = cache[datei] && "cwd" in cache[datei] && "jeModell" in cache[datei] ? cache[datei] : neuerEintrag(datei, ordner);
       await aktualisiere(e, st.size);
       ergebnis.push(e);
     }
