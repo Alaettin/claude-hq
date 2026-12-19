@@ -3,6 +3,8 @@
 
 export const CHAT_MODELLE = ["fable", "opus", "sonnet", "haiku"] as const;
 export type ChatModell = (typeof CHAT_MODELLE)[number];
+/** Längste Auftragsnachricht in Zeichen; Server und Seite prüfen beide */
+export const AUFTRAG_MAX = 60000;
 
 // Bewusst ohne bypassPermissions und dontAsk: Ein Chat-Tab fragt nach, nimmt Edits an oder lässt Claudes Klassifizierer entscheiden (auto).
 export const CHAT_MODI = ["default", "acceptEdits", "auto", "plan"] as const;

@@ -17,6 +17,8 @@ import { terminalRouten } from "./terminal.ts";
 import type { ChatErsatz } from "./terminal.ts";
 import { diensteRouten, type DiensteErsatz } from "./dienste.ts";
 import { archivRouten } from "./archiv.ts";
+import { einstellungenRouten } from "./einstellungen.ts";
+import { skillRouten } from "./skills.ts";
 
 export interface Optionen { port?: number; token?: string; devPorts?: number[]; leise?: boolean; vorwaermen?: boolean; chat?: ChatErsatz; dienste?: DiensteErsatz }
 
@@ -148,6 +150,8 @@ export async function baueServer(opt: Optionen = {}) {
   await terminalRouten(app, { wurzeln: wurzeln(), chat: opt.chat });
   await diensteRouten(app, { ersatz: opt.dienste });
   await archivRouten(app, { nachAenderung: veraltet });
+  await einstellungenRouten(app);
+  await skillRouten(app, { nachAenderung: veraltet });
 
   const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
   if (existsSync(dist)) {

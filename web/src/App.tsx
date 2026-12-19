@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useEffect, type ReactNode } from "react";
-import { Activity, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users } from "lucide-react";
+import { Activity, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users, Settings, Library } from "lucide-react";
 import { NichtAngemeldet, standNeuLaden, useStand } from "./daten.ts";
 import { ANSICHTEN, useOrt, type Ansicht } from "./navigation.ts";
 import { Meldungen } from "./design/bausteine.tsx";
@@ -17,6 +17,8 @@ import { diensteLaden, useDienste } from "./dienste.ts";
 
 // Monaco und xterm sind groß und werden erst geladen, wenn man die Ansicht öffnet.
 const Dateien = lazy(() => import("./ansichten/Dateien.tsx").then((m) => ({ default: m.Dateien })));
+const Einstellungen = lazy(() => import("./ansichten/Einstellungen.tsx").then((m) => ({ default: m.Einstellungen })));
+const Skills = lazy(() => import("./ansichten/Skills.tsx").then((m) => ({ default: m.Skills })));
 const Terminals = lazy(() => import("./ansichten/Terminals.tsx").then((m) => ({ default: m.Terminals })));
 
 const MENUE: Record<Ansicht, { wort: string; Icon: typeof Radar }> = {
@@ -26,8 +28,10 @@ const MENUE: Record<Ansicht, { wort: string; Icon: typeof Radar }> = {
   team: { wort: "Team", Icon: Users },
   dateien: { wort: "Datei-Zentrale", Icon: FolderTree },
   optimieren: { wort: "Optimieren", Icon: WandSparkles },
+  skills: { wort: "Skills", Icon: Library },
   projekte: { wort: "Projekte", Icon: LayoutGrid },
   dienste: { wort: "Dienste", Icon: Plug },
+  einstellungen: { wort: "Einstellungen", Icon: Settings },
 };
 
 export function App() {
@@ -138,8 +142,10 @@ function Rahmen() {
             {ansicht === "team" && <Team />}
             {ansicht === "dateien" && <Dateien />}
             {ansicht === "optimieren" && <Optimieren />}
+            {ansicht === "skills" && <Skills />}
             {ansicht === "projekte" && <Projekte />}
             {ansicht === "dienste" && <Dienste />}
+            {ansicht === "einstellungen" && <Einstellungen />}
           </Suspense>
         </main>
       </div>

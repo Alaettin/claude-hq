@@ -4,7 +4,7 @@ import type { editor } from "monaco-editor";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import {
-  Archive, BookMarked, ChevronRight, Eye, FileClock, FilePen, GitCompare, Lock, Plug, Save, Search, Undo2, Zap, CircleAlert,
+  Archive, BookMarked, Library, ChevronRight, Eye, FileClock, FilePen, GitCompare, Lock, Plug, Save, Search, Undo2, Zap, CircleAlert,
 } from "lucide-react";
 import { archivieren } from "../archivieren.tsx";
 import type { ArchivArt } from "../archiv-typen.ts";
@@ -143,7 +143,6 @@ function Blatt({ d, tiefe, an }: { d: Datei; tiefe: number; an: boolean }) {
 // Was sich an dieser Datei archivieren lässt: Memory-Einträge (nicht der Index), Skills, Agents, Pläne
 function archivZiel(d: Datei): { art: ArchivArt; id: string; name: string } | null {
   if (d.gruppe === "memory" && d.name !== "MEMORY.md") return { art: "memory", id: d.name, name: d.name };
-  if (d.gruppe === "skills" && d.projekt && !d.archiviert) return { art: "skill", id: d.projekt, name: d.projekt };
   if (d.gruppe === "team") return { art: "agent", id: d.projekt ?? d.name.replace(/\.md$/, ""), name: d.projekt ?? d.name };
   if (d.gruppe === "plaene") return { art: "plan", id: d.name, name: d.beschreibung ?? d.name };
   return null;
@@ -243,6 +242,7 @@ function Ansicht({ d, jetzt, mcp }: { d: Datei; jetzt: number; mcp: { name: stri
             {d.gruppe === "memory" && d.imIndex === false && <Marke farbe="var(--color-warn)"><CircleAlert size={12} aria-hidden />Nicht im Index</Marke>}
             {d.archiviert && <Marke><Archive size={12} aria-hidden />Archiviert</Marke>}
             {ziel && <Knopf klein art="leise" onClick={() => archivieren(ziel.art, ziel.id, ziel.name)}><Archive size={14} aria-hidden />Archivieren</Knopf>}
+            {d.gruppe === "skills" && d.projekt && !d.archiviert && <Knopf klein art="leise" onClick={() => gehe("skills")}><Library size={14} aria-hidden />In der Skill-Bibliothek schalten</Knopf>}
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px] text-leise">

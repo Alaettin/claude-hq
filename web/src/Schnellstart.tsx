@@ -4,13 +4,15 @@ import { MessageSquareText, Play, Sparkles, SquareTerminal } from "lucide-react"
 import { api, useStand } from "./daten.ts";
 import { vorschau } from "./design/bausteine.tsx";
 import { gehe } from "./navigation.ts";
+import type { EinstellungSchluessel } from "./einstellungen.ts";
+import type { ChatModell, ChatModus } from "./terminal/chat-typen.ts";
 import { ordnerName, type TerminalArt, type TerminalInfo } from "./terminal/typen.ts";
 
 const EREIGNIS = "hq-schnellstart";
 export const schnellstartOeffnen = () => window.dispatchEvent(new Event(EREIGNIS));
 
 /** Startet ein Terminal und springt in dessen Tab. Fehler erscheinen als Meldung. */
-export async function terminalStarten(body: { art: TerminalArt; fortsetzen?: string; titel?: string; auftrag?: string } & ({ ordner: string; frei?: undefined } | { frei: true; ordner?: undefined })): Promise<string | null> {
+export async function terminalStarten(body: { art: TerminalArt; fortsetzen?: string; titel?: string; auftrag?: string; modell?: ChatModell; zweck?: EinstellungSchluessel; modus?: ChatModus } & ({ ordner: string; frei?: undefined } | { frei: true; ordner?: undefined })): Promise<string | null> {
   try {
     const info = await api<TerminalInfo>("/api/terminals", { method: "POST", json: body });
     gehe("terminals", { tab: info.id });

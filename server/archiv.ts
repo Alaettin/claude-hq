@@ -50,14 +50,14 @@ const GESPERRT_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
 
 // Alle Schreibvorgänge des Archivs laufen im Prozess hintereinander; ein Fehler blockiert die Kette nicht.
 let sperre: Promise<unknown> = Promise.resolve();
-function exklusiv<T>(f: () => Promise<T>): Promise<T> {
+export function exklusiv<T>(f: () => Promise<T>): Promise<T> {
   const lauf = sperre.then(f);
   sperre = lauf.catch(() => {});
   return lauf;
 }
 
 // Windows sperrt Dateien kurz (Virenscanner, OneDrive, Editor): ein paar Versuche mit wachsender Pause
-async function mitWiederholung<T>(f: () => Promise<T>): Promise<T> {
+export async function mitWiederholung<T>(f: () => Promise<T>): Promise<T> {
   for (let versuch = 0; ; versuch++) {
     try { return await f(); } catch (e) {
       if (versuch < 5 && GESPERRT_CODES.has((e as NodeJS.ErrnoException)?.code ?? "")) { await warte(Math.min(50 * 2 ** versuch, 400)); continue; }
@@ -69,14 +69,14 @@ async function mitWiederholung<T>(f: () => Promise<T>): Promise<T> {
 async function gibtEs(p: string) {
   try { await fs.lstat(p); return true; } catch { return false; }
 }
-async function liesOderNull(p: string) {
+export async function liesOderNull(p: string) {
   try { return await fs.readFile(p, "utf8"); } catch { return null; }
 }
 // Nur echte Dateien, keine Symlinks
 async function echteDatei(p: string) {
   try { const st = await fs.lstat(p); return st.isFile() && !st.isSymbolicLink(); } catch { return false; }
 }
-async function keinSymlink(p: string) {
+export async function keinSymlink(p: string) {
   try { if ((await fs.lstat(p)).isSymbolicLink()) throw new ArchivFehler(409, `${path.basename(p)} ist ein Symlink, HQ schreibt dort nicht`); } catch (e) { if (e instanceof ArchivFehler) throw e; }
 }
 

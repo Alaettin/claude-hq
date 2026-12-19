@@ -15,15 +15,19 @@ export function ohneCode(text: string) {
     .replace(/`[^`\n]*`/g, (m) => " ".repeat(m.length));
 }
 
+// Dateien in einem Ordner _Archiv sind abgelegt und werden nicht geprüft
+export const imArchivOrdner = (pfad: string) => pfad.split(/[\\/]/).includes("_Archiv");
+
 export function zaehleStriche(text: string) {
-  const sauber = ohneCode(text);
+  // Zeilen, die das Wort selbst nennen (die Regelzeile), zählen nicht
+  const sauber = ohneCode(text).split("\n").map((z) => (/gedankenstrich/i.test(z) ? " ".repeat(z.length) : z)).join("\n");
   const treffer = [...sauber.matchAll(STRICHE)];
   return { anzahl: treffer.length, erste: treffer[0]?.index };
 }
 
 export const pruefeGedankenstriche: Pruefung = async (k) => {
   const befunde: Befund[] = [];
-  const ziele = k.inventar.filter((d) => d.pfad.endsWith(".md") && (d.gruppe === "global" || d.gruppe === "projekte" || d.gruppe === "memory"));
+  const ziele = k.inventar.filter((d) => d.pfad.endsWith(".md") && (d.gruppe === "global" || d.gruppe === "projekte" || d.gruppe === "memory") && !imArchivOrdner(d.pfad));
   for (const d of ziele) {
     const text = await k.text(d.pfad);
     const { anzahl, erste } = zaehleStriche(text);
@@ -56,7 +60,7 @@ async function existiert(p: string) {
 export const pruefeVerweise: Pruefung = async (k) => {
   const befunde: Befund[] = [];
   const home = wurzeln().home;
-  for (const d of k.inventar.filter((d) => d.name === "CLAUDE.md" || d.name === "AGENTS.md")) {
+  for (const d of k.inventar.filter((d) => (d.name === "CLAUDE.md" || d.name === "AGENTS.md") && !imArchivOrdner(d.pfad))) {
     const text = await k.text(d.pfad);
     const tot: { ziel: string; zeile: number }[] = [];
     // Die Archivzeile von HQ nennt Ordner, die erst beim ersten Archivieren der jeweiligen Art entstehen

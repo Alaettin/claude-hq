@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, Check, ChevronDown, Copy, FileText, Sparkles, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ChevronDown, Copy, FileText, Library, Sparkles, Trash2 } from "lucide-react";
 import { useStand, type Befund, type Schwere } from "../daten.ts";
 import { gehe, useOrt } from "../navigation.ts";
-import { Ansichtskopf, Chip, Knopf, Leer, Marke, Paneel } from "../design/bausteine.tsx";
+import { Ansichtskopf, Chip, Knopf, Leer, Marke, Paneel, vorschau } from "../design/bausteine.tsx";
 import { RING_FARBEN } from "../design/Kontextkern.tsx";
 import { Fuellstand } from "../design/diagramme.tsx";
 import { SCHWERE, SCHWERE_REIHE, SchwereMarke } from "../design/zustand.tsx";
 import { kurzpfad, vor, zahl } from "../format.ts";
 import { ART, archivieren, ersparnisText, merkerVerwerfen, useArchiv, wiederherstellen } from "../archivieren.tsx";
 import { terminalStarten } from "../Schnellstart.tsx";
+import { Aktionsleiste, LEISTE_PLATZ } from "../design/aktionsleiste.tsx";
+import { ModellWahl } from "../design/segment.tsx";
+import { useEinstellungen } from "../einstellungen.ts";
+import { baueSammelauftrag, sammelOrdner, zuViele } from "../sammelauftrag.ts";
+import { AUFTRAG_MAX, type ChatModell } from "../terminal/chat-typen.ts";
 import { VORSCHLAG_AB_TAGEN, ARCHIV_ARTEN, type ArchivArt, type ArchivEintrag, type Startkontext, type StartkontextSkill } from "../archiv-typen.ts";
 
 const ERST_ZEIGEN = 6;
@@ -24,6 +29,10 @@ export function Optimieren() {
   const [offen, setOffen] = useState<string | null>(ziel);
   const [alle, setAlle] = useState<Set<Schwere>>(new Set());
   const { daten: archiv, fehler: archivFehler } = useArchiv();
+  const { daten: einstellungen } = useEinstellungen();
+  const [gewaehlt, setGewaehlt] = useState<Set<string>>(new Set());
+  const [startModell, setStartModell] = useState<ChatModell | null>(null);
+  const [sammelStartet, setSammelStartet] = useState(false);
 
   useEffect(() => {
     if (!ziel) return;
@@ -38,6 +47,40 @@ export function Optimieren() {
   }, [stand.befunde]);
 
   const gefiltert = stand.befunde.filter((b) => schweren.has(b.schwere) && (!pruefung || b.pruefung === pruefung));
+  // Wirksame Auswahl: nur Befunde mit Auftrag, die es noch gibt und die der Filter zeigt (abgeleitet, nicht gespiegelt)
+  const wirksam = gefiltert.filter((b) => b.auftrag && gewaehlt.has(b.id));
+  // Zeigt die Vorgabe aus den Einstellungen; solange sie nicht geladen ist, steht nichts als gewählt da. Der Server löst die Vorgabe selbst auf.
+  const angezeigt: ChatModell | null = startModell ?? einstellungen?.modelle.optimieren ?? null;
+  const sammel = wirksam.map((b) => ({ titel: b.titel, datei: b.datei, auftrag: b.auftrag! }));
+  const zuGross = zuViele(sammel);
+  const auswahlWechseln = (ids: string[]) => setGewaehlt((alt) => {
+    const neu = new Set(alt);
+    const alleDrin = ids.every((i) => neu.has(i));
+    for (const i of ids) { if (alleDrin) neu.delete(i); else neu.add(i); }
+    return neu;
+  });
+  const einzelWechseln = (id: string) => auswahlWechseln([id]);
+  // Ganze Gruppe wählen klappt sie auf, damit alle gewählten Karten sichtbar sind
+  const gruppeWechseln = (s: Schwere, ids: string[]) => {
+    if (!ids.every((i) => gewaehlt.has(i))) setAlle((a) => new Set(a).add(s));
+    auswahlWechseln(ids);
+  };
+  const auswahlLeeren = () => { setGewaehlt(new Set()); setStartModell(null); };
+  const sammelBeheben = async () => {
+    if (sammelStartet || wirksam.length === 0) return;
+    if (zuGross > 0) {
+      vorschau(`Die Auswahl ist um ${zuGross} ${zuGross === 1 ? "Befund" : "Befunde"} zu groß für einen Chat. Wähle weniger Befunde aus.`);
+      return;
+    }
+    setSammelStartet(true);
+    const auftrag = baueSammelauftrag(sammel);
+    const ordner = sammelOrdner(wirksam);
+    // Ein Modell geht nur mit, wenn es in der Leiste ausdrücklich gewählt wurde; sonst entscheidet der Server nach zweck
+    const wahl = { auftrag, zweck: "optimieren" as const, ...(startModell ? { modell: startModell } : {}) };
+    const id = await terminalStarten(ordner ? { art: "chat", ordner, ...wahl } : { art: "chat", frei: true, ...wahl });
+    setSammelStartet(false);
+    if (id) auswahlLeeren();
+  };
   const umschalten = (s: Schwere) => setSchweren((alt) => {
     const neu = new Set(alt);
     if (neu.has(s) && neu.size > 1) neu.delete(s); else neu.add(s);
@@ -111,15 +154,25 @@ export function Optimieren() {
           if (gruppe.length === 0) return null;
           const zeigeAlle = alle.has(s) || gruppe.some((b) => b.id === ziel);
           const sichtbar = zeigeAlle ? gruppe : gruppe.slice(0, ERST_ZEIGEN);
+          const ids = gruppe.filter((b) => b.auftrag).map((b) => b.id);
+          const alleDrin = ids.length > 0 && ids.every((i) => gewaehlt.has(i));
           return (
             <section key={s} aria-labelledby={`gruppe-${s}`}>
-              <h3 id={`gruppe-${s}`} className="mb-3 flex items-baseline gap-3">
-                <span className="font-titel text-[19px] font-medium" style={{ color: SCHWERE[s].farbe }}>{SCHWERE[s].wort}</span>
-                <span className="zahl text-[14px] text-leise">{gruppe.length}</span>
-              </h3>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h3 id={`gruppe-${s}`} className="flex items-baseline gap-3">
+                  <span className="font-titel text-[19px] font-medium" style={{ color: SCHWERE[s].farbe }}>{SCHWERE[s].wort}</span>
+                  <span className="zahl text-[14px] text-leise">{gruppe.length}</span>
+                </h3>
+                {ids.length > 0 && (
+                  <Knopf klein art="leise" onClick={() => gruppeWechseln(s, ids)} aria-describedby={`gruppe-${s}`}>
+                    {alleDrin ? "Auswahl aufheben" : "Alle auswählen"}
+                  </Knopf>
+                )}
+              </div>
               <ul className="grid items-start gap-3 2xl:grid-cols-2">
                 {sichtbar.map((b) => (
-                  <BefundKarte key={b.id} b={b} offen={offen === b.id} setOffen={(o) => setOffen(o ? b.id : null)} />
+                  <BefundKarte key={b.id} b={b} offen={offen === b.id} setOffen={(o) => setOffen(o ? b.id : null)}
+                    gewaehlt={gewaehlt.has(b.id)} onWahl={() => einzelWechseln(b.id)} />
                 ))}
               </ul>
               {gruppe.length > sichtbar.length && (
@@ -134,6 +187,31 @@ export function Optimieren() {
       </div>
 
       <ArchivBereich eintraege={archiv?.eintraege ?? null} jetzt={stand.erstellt} fehler={archivFehler} />
+
+      {wirksam.length > 0 && (
+        <>
+          {LEISTE_PLATZ}
+          <Aktionsleiste label="Auswahl beheben">
+            <span className="zahl text-[14px] text-text">{wirksam.length} ausgewählt</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] text-leise">Modell</span>
+              <ModellWahl klein label="Modell für diesen Start" wert={angezeigt} onWahl={setStartModell} />
+              {!startModell && <span className="text-[12px] text-still">Vorgabe</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Knopf art="haupt" aria-busy={sammelStartet || undefined} aria-disabled={zuGross > 0 || undefined} onClick={() => void sammelBeheben()}>
+                <Sparkles size={15} aria-hidden />{sammelStartet ? "Öffnet den Chat …" : "Mit Claude beheben"}
+              </Knopf>
+              <Knopf art="leise" onClick={auswahlLeeren}>Auswahl aufheben</Knopf>
+            </div>
+            {zuGross > 0 && (
+              <p className="basis-full text-center text-[12.5px] text-warn" role="status">
+                Die Auswahl ist um {zuGross} {zuGross === 1 ? "Befund" : "Befunde"} zu groß für einen Chat (höchstens {AUFTRAG_MAX.toLocaleString("de-DE")} Zeichen). Wähle weniger Befunde aus.
+              </p>
+            )}
+          </Aktionsleiste>
+        </>
+      )}
     </>
   );
 }
@@ -366,12 +444,10 @@ function SkillPosten({ k, eintraege }: { k: Startkontext; eintraege: ArchivEintr
                   {s.zustand === "off" && s.tokensVoll > 0 && <span>spart {zahl(s.tokensVoll)} Tokens</span>}
                   {s.synchronisiert && <span>aus claude.ai</span>}
                   <span className="ml-auto">
-                    {s.zustand === "off" ? (
-                      eintrag
-                        ? <MiniKnopf label={`Skill ${s.name} wiederherstellen`} disabled={laeuft === eintrag.id} onClick={() => void zurueck(eintrag)}><ArchiveRestore size={13} aria-hidden />Wiederherstellen</MiniKnopf>
-                        : <span>in den Einstellungen abgeschaltet</span>
+                    {s.zustand === "off" && eintrag ? (
+                      <MiniKnopf label={`Skill ${s.name} wiederherstellen`} disabled={laeuft === eintrag.id} onClick={() => void zurueck(eintrag)}><ArchiveRestore size={13} aria-hidden />Wiederherstellen</MiniKnopf>
                     ) : (
-                      <MiniKnopf label={`Skill ${s.name} archivieren`} onClick={() => archivieren("skill", s.name)}><Archive size={13} aria-hidden />Archivieren</MiniKnopf>
+                      <MiniKnopf label={`Skill ${s.name} in der Skill-Bibliothek schalten`} onClick={() => gehe("skills")}><Library size={13} aria-hidden />In der Skill-Bibliothek schalten</MiniKnopf>
                     )}
                   </span>
                 </div>
@@ -474,7 +550,9 @@ function ArchivBereich({ eintraege, jetzt, fehler }: { eintraege: ArchivEintrag[
 
 // ---------- Befunde ----------
 
-function BefundKarte({ b, offen, setOffen }: { b: Befund; offen: boolean; setOffen: (o: boolean) => void }) {
+function BefundKarte({ b, offen, setOffen, gewaehlt, onWahl }: {
+  b: Befund; offen: boolean; setOffen: (o: boolean) => void; gewaehlt: boolean; onWahl: () => void;
+}) {
   const [kopiert, setKopiert] = useState(false);
   const [startet, setStartet] = useState(false);
   const kopieren = async () => {
@@ -486,7 +564,8 @@ function BefundKarte({ b, offen, setOffen }: { b: Befund; offen: boolean; setOff
     if (!b.auftrag || startet) return;
     setStartet(true);
     // Der Chat läuft im Ordner des Befunds, ohne Ordner im freien Ordner
-    await terminalStarten(b.ordner ? { art: "chat", ordner: b.ordner, auftrag: b.auftrag } : { art: "chat", frei: true, auftrag: b.auftrag });
+    // Das Modell löst der Server aus der Einstellung "optimieren" auf, nicht der Client
+    await terminalStarten(b.ordner ? { art: "chat", ordner: b.ordner, auftrag: b.auftrag, zweck: "optimieren" } : { art: "chat", frei: true, auftrag: b.auftrag, zweck: "optimieren" });
     setStartet(false);
   };
   const farbe = SCHWERE[b.schwere].farbe;
@@ -494,10 +573,16 @@ function BefundKarte({ b, offen, setOffen }: { b: Befund; offen: boolean; setOff
   const [satz, ...stellen] = (b.detail ?? "").split("\n");
   return (
     <li id={`befund-${b.id}`} className="glas relative overflow-hidden rounded-[16px]!"
-      style={offen ? { borderColor: "rgb(94 230 255 / 0.35)" } : undefined}>
+      style={offen || gewaehlt ? { borderColor: "rgb(94 230 255 / 0.35)" } : undefined}>
       <span className="absolute top-0 bottom-0 left-0 w-[3px]" style={{ background: farbe, opacity: b.schwere === "hinweis" ? 0.4 : 0.9 }} aria-hidden />
+      {b.auftrag && (
+        <label className="absolute top-2.5 right-11 z-10 grid h-8 w-8 cursor-pointer place-items-center">
+          <input type="checkbox" checked={gewaehlt} onChange={onWahl} aria-label={`Befund auswählen: ${b.titel}`}
+            className="h-[18px] w-[18px] cursor-pointer accent-[var(--color-glut)]" />
+        </label>
+      )}
       <button type="button" onClick={() => setOffen(!offen)} aria-expanded={offen} className="block w-full px-5 py-4 text-left">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className={`flex flex-wrap items-center gap-2.5 ${b.auftrag ? "pr-14" : ""}`}>
           <SchwereMarke schwere={b.schwere} klein />
           <Marke>{b.pruefung}</Marke>
           <ChevronDown size={16} className={`ml-auto text-leise transition-transform ${offen ? "rotate-180" : ""}`} aria-hidden />

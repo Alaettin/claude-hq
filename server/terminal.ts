@@ -12,7 +12,9 @@ import { claudeKandidaten } from "./claude-pfad.ts";
 import type { wurzeln as W } from "./pfade.ts";
 import { chatSitzung, ladeVerlauf } from "./chat.ts";
 import type { AbfrageFn, ChatSitzung, VerlaufFn } from "./chat.ts";
-import { CHAT_MODELLE, CHAT_MODI } from "../web/src/terminal/chat-typen.ts";
+import { AUFTRAG_MAX, CHAT_MODELLE, CHAT_MODI } from "../web/src/terminal/chat-typen.ts";
+import { EINSTELLUNG_SCHLUESSEL, leseEinstellungen } from "./einstellungen.ts";
+import type { Einstellungen } from "./einstellungen.ts";
 import type { ChatEintrag, ChatModell, ChatModus, ChatVomClient, ChatVomServer } from "../web/src/terminal/chat-typen.ts";
 
 export type Art = "claude" | "powershell" | "chat";
@@ -21,7 +23,7 @@ export interface TerminalInfo {
   start: number; ende: number | null; code: number | null; laeuft: boolean;
   /** Tab im freien Ordner (Chat ohne Projekt), aus dem Ordner abgeleitet */
   frei?: boolean;
-  /** Nur bei Chat-Tabs */
+  /** Chat-Tabs und Claude-Tabs im Terminal (bei letzteren ohne Modus) */
   modell?: ChatModell; modus?: ChatModus;
   /** Nur bei Chat-Tabs: Titel ist noch der Platzhalter und wird aus der ersten Nachricht gesetzt */
   titelAuto?: boolean;
@@ -73,11 +75,24 @@ export function puffern(puffer: string, neu: string, max = PUFFER_MAX) {
   return schnitt === -1 ? p.slice(p.length - max) : p.slice(schnitt + 1);
 }
 
-// Startbefehl je Art. Claude immer mit Fable als Kopf.
-export function befehl(art: Art, claudePfad: string | null, o: { fortsetzen?: string | null; auftrag?: string | null }) {
+// Modell eines neuen Chats: ausdrücklich mitgegebenes gültiges Modell, sonst die Einstellung zum Zweck, sonst die Einstellung "chat".
+// Nur Schlüssel der Einstellungen zählen als Zweck, alles andere wird ignoriert.
+export function chatModellWahl(modell: unknown, zweck: unknown, einst: Einstellungen): ChatModell {
+  if ((CHAT_MODELLE as readonly string[]).includes(modell as string)) return modell as ChatModell;
+  if ((EINSTELLUNG_SCHLUESSEL as readonly unknown[]).includes(zweck)) return einst.modelle[zweck as keyof Einstellungen["modelle"]];
+  return einst.modelle.chat;
+}
+
+// Modell eines Claude-Tabs im Terminal: das am Tab gespeicherte, wenn gültig, sonst die Einstellung "terminal".
+export function terminalModellWahl(gespeichert: unknown, einst: Einstellungen): ChatModell {
+  return (CHAT_MODELLE as readonly string[]).includes(gespeichert as string) ? gespeichert as ChatModell : einst.modelle.terminal;
+}
+
+// Startbefehl je Art. Claude mit dem gewählten Modell (Einstellung „terminal“), ohne Angabe Fable.
+export function befehl(art: Art, claudePfad: string | null, o: { fortsetzen?: string | null; auftrag?: string | null; modell?: ChatModell }) {
   if (art === "powershell") return { datei: "powershell.exe", args: ["-NoLogo"] };
   if (!claudePfad) throw new Error("claude.exe wurde nicht gefunden");
-  const args = ["--model", "fable"];
+  const args = ["--model", o.modell && CHAT_MODELLE.includes(o.modell) ? o.modell : "fable"];
   if (o.fortsetzen) {
     if (!UUID.test(o.fortsetzen)) throw new Error("Ungültige Sitzungs-ID");
     args.push("--resume", o.fortsetzen);
@@ -122,7 +137,8 @@ export async function findeSitzung(transkripte: string, ordner: string, seit: nu
   return null;
 }
 
-export interface ChatErsatz { abfrage?: AbfrageFn; verlauf?: VerlaufFn }
+/** Ersatz für Tests: Chat-Abfrage und Verlauf, Terminal-Start (statt pty.spawn) und Pfad von claude.exe */
+export interface ChatErsatz { abfrage?: AbfrageFn; verlauf?: VerlaufFn; spawn?: typeof pty.spawn; claudePfad?: string }
 
 export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnType<typeof W>; chat?: ChatErsatz }) {
   const w = o.wurzeln;
@@ -130,7 +146,7 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
   const startet = new Map<string, Promise<Terminal>>();
   const ablage = path.join(w.hq, "terminals.json");
   let claudePfad: string | null = null;
-  const claudeHolen = async () => (claudePfad ??= (await claudeKandidaten())[0]?.pfad ?? null);
+  const claudeHolen = async () => (claudePfad ??= o.chat?.claudePfad ?? (await claudeKandidaten())[0]?.pfad ?? null);
 
   // Echter Pfad des freien Ordners, sobald er existiert (Vergleich ohne Groß-/Kleinschreibung)
   let freiEcht: string | null = null;
@@ -138,7 +154,7 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
   const info = (t: Terminal): TerminalInfo => ({
     id: t.id, art: t.art, ordner: t.ordner, titel: t.titel, sitzung: t.sitzung, start: t.start, ende: t.ende, code: t.code, laeuft: !!(t.prozess || t.chat),
     ...(istFrei(t.ordner) ? { frei: true } : {}),
-    ...(t.art === "chat" ? { modell: t.modell, modus: t.modus, titelAuto: !!t.titelAuto } : {}),
+    ...(t.art === "chat" ? { modell: t.modell, modus: t.modus, titelAuto: !!t.titelAuto } : t.art === "claude" ? { modell: t.modell } : {}),
   });
   let speichernLaeuft: Promise<void> = Promise.resolve();
   const speichern = () => {
@@ -157,15 +173,19 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
   try {
     const alt = JSON.parse(await fs.readFile(ablage, "utf8")) as TerminalInfo[];
     freiEcht = await fs.realpath(w.frei).catch(() => null);
+    const einst = await leseEinstellungen();
     for (const t of alt) {
       delete t.frei; // wird aus dem Ordner abgeleitet, nicht aus der Datei geglaubt
       // Die Datei ist nicht vertrauenswürdig: nur bekannte Arten, nur gültige Sitzungs-IDs, Modus und Modell aus den erlaubten Listen
       if (t.art !== "claude" && t.art !== "powershell" && t.art !== "chat") continue;
       if (t.sitzung && !UUID.test(t.sitzung)) t.sitzung = null;
       if (t.art === "chat") {
-        t.modell = (CHAT_MODELLE as readonly string[]).includes(t.modell as string) ? t.modell : "fable";
+        t.modell = (CHAT_MODELLE as readonly string[]).includes(t.modell as string) ? t.modell : einst.modelle.chat;
         t.modus = (CHAT_MODI as readonly string[]).includes(t.modus as string) ? t.modus : "default";
         t.titelAuto = t.titelAuto === true;
+      } else if (t.art === "claude") {
+        t.modell = terminalModellWahl(t.modell, einst);
+        delete t.modus; delete t.titelAuto;
       } else { delete t.modell; delete t.modus; delete t.titelAuto; }
       liste.set(t.id, { ...t, laeuft: false, ende: t.ende ?? Date.now(), prozess: null, hoerer: new Set(),
         chat: null, eintraege: [], verlauf: null,
@@ -186,17 +206,19 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
 
   async function starte(art: Art, ordnerRoh: string, extra: { fortsetzen?: string | null; auftrag?: string | null; titel?: string; id?: string }) {
     const ordner = await pruefeOrdner(ordnerRoh);
-    const b = befehl(art, art === "claude" ? await claudeHolen() : null, extra);
-    const prozess = pty.spawn(b.datei, b.args, {
+    const id = extra.id ?? crypto.randomUUID();
+    const vorher = liste.get(id);
+    // Claude-Tab: das Modell des Tabs bleibt beim Fortsetzen, ein neuer Tab nimmt die Einstellung
+    const modell = art === "claude" ? terminalModellWahl(vorher?.modell, await leseEinstellungen()) : undefined;
+    const b = befehl(art, art === "claude" ? await claudeHolen() : null, { ...extra, modell });
+    const prozess = (o.chat?.spawn ?? pty.spawn)(b.datei, b.args, {
       name: "xterm-256color", cols: 120, rows: 32, cwd: ordner,
       env: shellUmgebung(process.env),
     });
     const jetzt = Date.now();
-    const id = extra.id ?? crypto.randomUUID();
-    const vorher = liste.get(id);
     const t: Terminal = {
       id, art, ordner, titel: extra.titel ?? path.basename(ordner), sitzung: extra.fortsetzen ?? null,
-      start: jetzt, ende: null, code: null, laeuft: true, prozess,
+      start: jetzt, ende: null, code: null, laeuft: true, prozess, ...(modell ? { modell } : {}),
       puffer: vorher ? vorher.puffer + "\r\n" : "", hoerer: vorher?.hoerer ?? new Set(),
       chat: null, eintraege: [], verlauf: null,
     };
@@ -227,7 +249,7 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
     const vorher = liste.get(id);
     if (vorher) await verlaufLaden(vorher);
     const waehle = <T extends string>(liste: readonly T[], wert: unknown, vorgabe: T): T => (liste.includes(wert as T) ? wert as T : vorgabe);
-    const modell = waehle(CHAT_MODELLE, extra.modell ?? vorher?.modell, "fable");
+    const modell = waehle(CHAT_MODELLE, extra.modell ?? vorher?.modell, (await leseEinstellungen()).modelle.chat);
     const modus = waehle(CHAT_MODI, extra.modus ?? vorher?.modus, "auto");
     // Neuer Tab mit fortsetzen: Verlauf der angegebenen Sitzung aus dem Transkript
     const alt = vorher ? vorher.eintraege : extra.fortsetzen ? await ladeVerlauf(extra.fortsetzen, ordner, { arbeitet: false, modell, modus }, o.chat?.verlauf) : [];
@@ -280,7 +302,7 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
   app.get("/api/terminals", async () => [...liste.values()].map(info));
 
   app.post("/api/terminals", async (req, reply) => {
-    const b = (req.body ?? {}) as { art?: Art; ordner?: string; frei?: boolean; fortsetzen?: string; auftrag?: string; titel?: string; modell?: string; modus?: string };
+    const b = (req.body ?? {}) as { art?: Art; ordner?: string; frei?: boolean; fortsetzen?: string; auftrag?: string; titel?: string; modell?: string; zweck?: string; modus?: string };
     try {
       if (b.art !== "claude" && b.art !== "powershell" && b.art !== "chat") throw Object.assign(new Error("Art muss claude, powershell oder chat sein"), { status: 400 });
       // frei: Der Server bestimmt den Pfad allein, ein mitgeschickter ordner zählt dann nicht
@@ -294,9 +316,11 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
       }
       const ordner = await pruefeOrdner(ordnerRoh);
       if (b.frei === true) freiEcht = ordner;
-      const auftrag = typeof b.auftrag === "string" && b.auftrag.trim() ? b.auftrag.slice(0, 8000) : null;
+      // Im Terminal-Tab wird der Auftrag zum Befehlsargument: Windows erlaubt höchstens 32767 Zeichen je Befehlszeile
+      const grenze = b.art === "chat" ? AUFTRAG_MAX : 8000;
+      const auftrag = typeof b.auftrag === "string" && b.auftrag.trim() ? b.auftrag.slice(0, grenze) : null;
       if (b.art === "chat") {
-        const modell = (CHAT_MODELLE as readonly string[]).includes(b.modell as string) ? b.modell as ChatModell : undefined;
+        const modell = chatModellWahl(b.modell, b.zweck, await leseEinstellungen());
         const modus = (CHAT_MODI as readonly string[]).includes(b.modus as string) ? b.modus as ChatModus : undefined;
         return info(await starteChat(ordner, { fortsetzen: b.fortsetzen ?? null, auftrag, titel, titelAuto: !titel && !b.fortsetzen, modell, modus }));
       }

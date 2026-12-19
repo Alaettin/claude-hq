@@ -25,7 +25,7 @@ export const pruefeAufraeumen: Pruefung = async (k) => {
       id: "projekte-ohne-claude-md", pruefung: "Projekte", schwere: "hinweis",
       titel: `${ohne.length} Projekte mit Git, aber ohne CLAUDE.md`,
       detail: ohne.map((p) => p.name).join("\n"),
-      auftrag: undefined,
+      auftrag: `Diese Projekte haben ein Git-Repo, aber keine CLAUDE.md: ${ohne.map((p) => p.name).join(", ")}. Erstelle je Projekt eine knappe CLAUDE.md aus dem Repo (Befehle zum Bauen und Testen, Aufbau, Besonderheiten), ohne Allgemeinplätze. Zeig mir jede Datei vor dem Anlegen.`,
     });
   }
   return befunde;

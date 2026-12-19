@@ -1,7 +1,7 @@
 // Hash-Navigation: #/dateien?pfad=… bleibt beim Neuladen erhalten und lässt sich verlinken.
 import { useSyncExternalStore } from "react";
 
-export const ANSICHTEN = ["zentrale", "sitzungen", "terminals", "team", "dateien", "optimieren", "projekte", "dienste"] as const;
+export const ANSICHTEN = ["zentrale", "sitzungen", "terminals", "team", "dateien", "optimieren", "skills", "projekte", "dienste", "einstellungen"] as const;
 export type Ansicht = (typeof ANSICHTEN)[number];
 
 function lese() {

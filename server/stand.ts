@@ -1,6 +1,6 @@
 // Fasst alle Scanner zu einem Gesamtstand zusammen (für API und Schnappschuss).
 import fs from "node:fs/promises";
-import { inventar, type Datei } from "./inventar.ts";
+import { inventar, skillOverrides, type Datei } from "./inventar.ts";
 import { projekte } from "./projekte.ts";
 import { liveRunde } from "./sitzungen/live.ts";
 import { verlauf, tagVon, type TokenSumme } from "./sitzungen/verlauf.ts";
@@ -8,7 +8,7 @@ import { alleBefunde, sortiereBefunde } from "./befunde/index.ts";
 import { pruefeTeam } from "./befunde/team.ts";
 import { alleLaeufe, familie, rollen, werteAus } from "./team.ts";
 import { neuerKontext } from "./befunde/typen.ts";
-import { kontextringe } from "./befunde/kontext.ts";
+import { kontextringe, skillKosten } from "./befunde/kontext.ts";
 import { claudeKandidaten } from "./claude-pfad.ts";
 import { wurzeln } from "./pfade.ts";
 
@@ -100,8 +100,20 @@ export async function gesamtstand(jetzt = Date.now()) {
   const werkzeuge: Record<string, number> = {};
   for (const s of hist) for (const [n, c] of Object.entries(s.werkzeuge)) werkzeuge[n] = (werkzeuge[n] ?? 0) + c;
 
+  // Skill-Bibliothek: je Skill alles, was die Ansicht braucht; lokalGesperrt heißt, settings.local.json hat einen eigenen Wert
+  const lokal = (await skillOverrides(wurzeln().claude)).lokal;
+  const skillListe = dateien.filter((d) => d.gruppe === "skills").map((d) => {
+    const name = d.projekt ?? d.name;
+    const kosten = skillKosten(d);
+    return {
+      name, pfad: d.pfad, beschreibung: d.beschreibung ?? "", eigene: !d.nurLesen, zustand: d.skillZustand ?? "on",
+      tokensVoll: kosten.voll, tokensJetzt: kosten.jetzt, lokalGesperrt: Object.hasOwn(lokal, name),
+    };
+  });
+
   return {
     erstellt: jetzt,
+    skills: skillListe,
     claude,
     mcp,
     dateien,

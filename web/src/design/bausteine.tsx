@@ -90,7 +90,7 @@ export function Meldungen() {
     return () => { window.removeEventListener("hq-meldung", zeige); clearTimeout(t); };
   }, []);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center in-data-[leiste]:bottom-28" role="status" aria-live="polite">
       <AnimatePresence>
         {text && (
           <motion.div
