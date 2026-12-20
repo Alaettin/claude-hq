@@ -19,7 +19,8 @@ export const pruefeAufraeumen: Pruefung = async (k) => {
       ordner: w.claude,
     });
   }
-  const ohne = k.projekte.filter((p) => p.git && !p.claudeMd && !p.agentsMd);
+  // Archivierte Projekte ruhen und brauchen keine Regeln
+  const ohne = k.projekte.filter((p) => p.git && !p.archiviert && !p.claudeMd && !p.agentsMd);
   if (ohne.length) {
     befunde.push({
       id: "projekte-ohne-claude-md", pruefung: "Projekte", schwere: "hinweis",
