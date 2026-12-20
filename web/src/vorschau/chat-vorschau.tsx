@@ -14,12 +14,12 @@ const min = (m: number, s = 0) => BASIS + m * 60_000 + s * 1000;
 const ORDNER = "C:\\Users\\alaet\\OneDrive\\Desktop\\Arbeit\\Claude\\claude-hq";
 
 const INFOS: Record<string, TerminalInfo> = {
-  a: { id: "a", art: "chat", ordner: ORDNER, titel: "Chat-Ansicht bauen", sitzung: "s-a", start: min(0), ende: null, code: null, laeuft: true, modell: "opus", modus: "acceptEdits" },
-  b: { id: "b", art: "chat", ordner: "C:\\Users\\alaet\\OneDrive\\Desktop\\Arbeit\\Claude\\axon-viewer", titel: "Rückfrage", sitzung: "s-b", start: min(0), ende: null, code: null, laeuft: true, modell: "sonnet", modus: "auto" },
+  a: { id: "a", art: "chat", ordner: ORDNER, titel: "Chat-Ansicht bauen", sitzung: "s-a", start: min(0), ende: null, code: null, laeuft: true, modell: "opus", modus: "acceptEdits", wartet: "Write" },
+  b: { id: "b", art: "chat", ordner: "C:\\Users\\alaet\\OneDrive\\Desktop\\Arbeit\\Claude\\axon-viewer", titel: "Rückfrage", sitzung: "s-b", start: min(0), ende: null, code: null, laeuft: true, modell: "sonnet", modus: "auto", wartet: "AskUserQuestion" },
   c: { id: "c", art: "chat", ordner: "C:\\Users\\alaet\\OneDrive\\Desktop\\Arbeit\\Claude\\pixelbuero", titel: "Neu", sitzung: null, start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "auto" },
   d: { id: "d", art: "chat", ordner: ORDNER, titel: "Beendet", sitzung: "s-d", start: min(0), ende: min(3), code: 0, laeuft: false, modell: "haiku", modus: "default" },
-  e: { id: "e", art: "chat", ordner: ORDNER, titel: "Plan", sitzung: "s-e", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "plan" },
-  g: { id: "g", art: "chat", ordner: ORDNER, titel: "claude-hq", sitzung: "s-g", start: min(0), ende: null, code: null, laeuft: true, modell: "opus", modus: "default" },
+  e: { id: "e", art: "chat", ordner: ORDNER, titel: "Plan", sitzung: "s-e", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "plan", wartet: "ExitPlanMode" },
+  g: { id: "g", art: "chat", ordner: ORDNER, titel: "claude-hq", sitzung: "s-g", start: min(0), ende: null, code: null, laeuft: true, modell: "opus", modus: "default", wartet: "Bash" },
   s: { id: "s", art: "chat", ordner: ORDNER, titel: "Subagenten", sitzung: "s-s", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "auto" },
   i: { id: "i", art: "chat", ordner: ORDNER, titel: "Bilder", sitzung: "s-i", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "auto" },
   t: { id: "t", art: "claude", ordner: ORDNER, titel: "Claude im Terminal", sitzung: null, start: min(0), ende: null, code: null, laeuft: true },

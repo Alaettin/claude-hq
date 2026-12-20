@@ -426,6 +426,8 @@ export interface ChatOptionen {
   onEnde?: (code: number) => void;
   /** Modell oder Modus hat sich geändert, egal von wem */
   onZustand?: (zustand: ChatZustand) => void;
+  /** Claude wartet auf den Nutzer (Werkzeug der ältesten offenen Freigabe) oder nicht mehr (null) */
+  onWartet?: (werkzeug: string | null) => void;
   /** Ersatz für den Codex-Aufruf (Tests) */
   bildBefehl?: string[];
 }
@@ -495,11 +497,15 @@ export function chatSitzung(o: ChatOptionen) {
   let modusNr = 0;
   let modellNr = 0;
   let gemeldet = `${o.modell}|${o.modus}`;
+  let wartetGemeldet: string | null = null;
   const aus = (ops: (ChatOp | null)[]) => {
     for (const op of ops) if (op) o.senden(op);
     // Modell oder Modus geändert (Auswahl, "Immer erlauben", Claude selbst): sofort nach außen melden
     const jetzt = `${log.zustand.modell}|${log.zustand.modus}`;
     if (jetzt !== gemeldet) { gemeldet = jetzt; o.onZustand?.({ ...log.zustand }); }
+    // Offene Freigaben ändern sich nur zusammen mit einer Op (anlegen, beantworten, abbrechen, Ende): hier melden
+    const wartet = wartend.values().next().value?.werkzeug ?? null;
+    if (wartet !== wartetGemeldet) { wartetGemeldet = wartet; o.onWartet?.(wartet); }
   };
 
   // Offenes aus einer früheren Sitzung schließen, bevor wir weiterschreiben (nur im Puffer, die Seite bekommt es beim Verbinden)

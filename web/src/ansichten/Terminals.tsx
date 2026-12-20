@@ -81,6 +81,15 @@ export function Terminals() {
   }, [laden]);
 
   const info = useCallback((i: TerminalInfo) => setListe((l) => l.map((t) => (t.id === i.id ? i : t))), []);
+
+  // Änderungen an allen Tabs, auch ohne offene Verbindung (wartet auf dich, beendet, Titel)
+  useEffect(() => {
+    const q = new EventSource("/api/terminals/ereignisse");
+    q.addEventListener("info", (e) => {
+      try { info(JSON.parse((e as MessageEvent).data) as TerminalInfo); } catch { /* kaputte Meldung ignorieren */ }
+    });
+    return () => q.close();
+  }, [info]);
   const ende = useCallback((id: string, code: number | null) =>
     setListe((l) => l.map((t) => (t.id === id ? { ...t, laeuft: false, code, ende: Date.now() } : t))), []);
   const verschwunden = useCallback((id: string) => {

@@ -28,6 +28,8 @@ export interface TerminalInfo {
   modell?: ChatModell; modus?: ChatModus;
   /** Nur bei Chat-Tabs: Titel ist noch der Platzhalter und wird aus der ersten Nachricht gesetzt */
   titelAuto?: boolean;
+  /** Nur bei laufenden Chat-Tabs: Claude wartet auf den Nutzer, Wert ist das Werkzeug (AskUserQuestion, ExitPlanMode, Bash …) */
+  wartet?: string;
 }
 interface Terminal extends TerminalInfo {
   prozess: pty.IPty | null; puffer: string; hoerer: Set<WebSocket>;
@@ -158,6 +160,8 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
     id: t.id, art: t.art, ordner: t.ordner, titel: t.titel, sitzung: t.sitzung, start: t.start, ende: t.ende, code: t.code, laeuft: !!(t.prozess || t.chat),
     ...(istFrei(t.ordner) ? { frei: true } : {}),
     ...(t.art === "chat" ? { modell: t.modell, modus: t.modus, titelAuto: !!t.titelAuto } : t.art === "claude" ? { modell: t.modell } : {}),
+    // Nur solange die Sitzung lebt; nach einem Neustart ist nichts mehr offen
+    ...(t.chat && t.wartet ? { wartet: t.wartet } : {}),
   });
   let speichernLaeuft: Promise<void> = Promise.resolve();
   const speichern = () => {
@@ -167,9 +171,12 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
     }).catch(() => {});
     return speichernLaeuft;
   };
+  // Beobachter der Tab-Liste (SSE): bekommen jede info-Meldung, auch für Tabs ohne offene Verbindung
+  const beobachter = new Set<(text: string) => void>();
   const senden = (t: Terminal, nachricht: object) => {
     const text = JSON.stringify(nachricht);
     for (const ws of t.hoerer) if (ws.readyState === 1) ws.send(text);
+    if ((nachricht as { typ?: string }).typ === "info") for (const b of beobachter) b(JSON.stringify((nachricht as { info: unknown }).info));
   };
 
   // Nach einem HQ-Neustart: Tabs wieder anzeigen, als beendet; Claude-Tabs lassen sich fortsetzen
@@ -267,11 +274,14 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
       senden: (op) => senden(t, op),
       onSitzung: (s) => { if (t.sitzung !== s) { t.sitzung = s; senden(t, { typ: "info", info: info(t) }); void speichern(); } },
       onZustand: (z) => { t.modell = z.modell; t.modus = z.modus; senden(t, { typ: "info", info: info(t) }); void speichern(); },
+      onWartet: (werkzeug) => { if (werkzeug) t.wartet = werkzeug; else delete t.wartet; senden(t, { typ: "info", info: info(t) }); },
       onEnde: (code) => {
         const stand = t.chat?.stand();
         if (stand) { t.eintraege = stand.eintraege; t.modell = stand.zustand.modell; t.modus = stand.zustand.modus; }
-        t.chat = null; t.ende = Date.now(); t.code = code;
+        t.chat = null; t.ende = Date.now(); t.code = code; delete t.wartet;
         senden(t, { typ: "ende", code });
+        // Auch Tabs ohne offene Verbindung sollen das Ende sehen
+        senden(t, { typ: "info", info: info(t) });
         void speichern();
       },
     });
@@ -303,6 +313,19 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
     reply.code((e as { status?: number }).status ?? 400).send({ fehler: (e as Error).message });
 
   app.get("/api/terminals", async () => [...liste.values()].map(info));
+
+  // Änderungen an Tabs (wartet, Titel, Modell, Ende) für die ganze Tab-Leiste; Puls hält den Vite-Proxy offen
+  app.get("/api/terminals/ereignisse", (req, reply) => {
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    // Kopf sofort schicken: sonst gilt die Verbindung erst mit der ersten Meldung als offen
+    res.flushHeaders();
+    const b = (text: string) => { res.write(`event: info\ndata: ${text}\n\n`); };
+    beobachter.add(b);
+    const puls = setInterval(() => res.write(": puls\n\n"), 15_000);
+    res.on("close", () => { beobachter.delete(b); clearInterval(puls); });
+  });
 
   app.post("/api/terminals", async (req, reply) => {
     const b = (req.body ?? {}) as { art?: Art; ordner?: string; frei?: boolean; fortsetzen?: string; auftrag?: string; titel?: string; modell?: string; zweck?: string; modus?: string };

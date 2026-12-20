@@ -10,6 +10,15 @@ export interface TerminalInfo {
   modell?: ChatModell; modus?: ChatModus;
   /** Nur bei Chat-Tabs: Titel ist noch der Platzhalter, die erste Nachricht benennt den Tab */
   titelAuto?: boolean;
+  /** Nur bei laufenden Chat-Tabs: Claude wartet auf den Nutzer, Wert ist das Werkzeug */
+  wartet?: string;
+}
+
+/** Wofür ein Chat-Tab auf den Nutzer wartet, als kurzes Wort für die Tab-Marke */
+export function wartetWort(werkzeug: string): { wort: string; frage: boolean } {
+  if (werkzeug === "AskUserQuestion") return { wort: "Frage", frage: true };
+  if (werkzeug === "ExitPlanMode") return { wort: "Plan", frage: true };
+  return { wort: "Freigabe", frage: false };
 }
 /** Claude steckt im Tab, ob als Chat oder im Terminal */
 export const istClaude = (art: TerminalArt) => art === "chat" || art === "claude";

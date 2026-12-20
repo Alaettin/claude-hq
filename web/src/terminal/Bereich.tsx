@@ -1,12 +1,12 @@
 // Ein Bereich der Terminal-Ansicht: eigene Tabzeile und das aktive Terminal darunter.
 import { useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, ChevronDown, MessageSquareText, Play, Plus, Sparkles, SquareTerminal, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Hand, MessageCircleQuestion, MessageSquareText, Play, Plus, Sparkles, SquareTerminal, X } from "lucide-react";
 import { Knopf } from "../design/bausteine.tsx";
 import { FAMILIE } from "../team/modelle.tsx";
 import { Chat } from "./Chat.tsx";
 import { MODUS } from "./ChatEingabe.tsx";
 import { Xterm } from "./Xterm.tsx";
-import { ordnerName, type TerminalArt, type TerminalInfo } from "./typen.ts";
+import { ordnerName, wartetWort, type TerminalArt, type TerminalInfo } from "./typen.ts";
 
 /** Modell und Modus eines Chat-Tabs als kleine Marke: Punkt in der Farbe des Modells, Wort in der Farbe des Modus */
 function TabMarke({ t }: { t: TerminalInfo }) {
@@ -89,11 +89,13 @@ export function Bereich(p: BereichProps) {
         <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
           {p.tabs.map((t) => {
             const an = t.id === p.aktivId;
+            const warte = t.wartet ? wartetWort(t.wartet) : null;
             return (
-              <div key={t.id} draggable={umbenennen !== t.id}
+              <div key={t.id} draggable={umbenennen !== t.id} data-wartet={warte ? t.wartet : undefined}
                 onDragStart={(e) => { e.dataTransfer.setData(TAB_MIME, t.id); e.dataTransfer.effectAllowed = "move"; }}
                 className={`group flex h-10 shrink-0 items-center gap-2 rounded-t-[12px] border border-b-0 pr-1 pl-3 text-[13px] ${
-                  an ? "border-linie bg-[#080d1a] text-text" : "border-transparent text-leise hover:text-text"}`}>
+                  warte ? "border-warn/55 bg-warn/[0.09] text-text shadow-[0_-2px_16px_-4px_rgb(255_181_71/0.45)]"
+                  : an ? "border-linie bg-[#080d1a] text-text" : "border-transparent text-leise hover:text-text"}`}>
                 {umbenennen === t.id ? (
                   <span className="flex items-center gap-2">
                     <TabSymbol art={t.art} />
@@ -101,15 +103,25 @@ export function Bereich(p: BereichProps) {
                   </span>
                 ) : (
                   <button type="button" role="tab" aria-selected={an} onClick={() => p.onWaehlen(t.id)}
-                    onDoubleClick={() => setUmbenennen(t.id)} title={`${t.titel} in ${t.ordner}`} className="flex min-w-0 items-center gap-2">
+                    onDoubleClick={() => setUmbenennen(t.id)} title={`${t.titel} in ${t.ordner}${warte ? `, wartet auf dich: ${warte.wort}` : ""}`} className="flex min-w-0 items-center gap-2">
                     <TabSymbol art={t.art} />
                     <span className="max-w-[160px] truncate">{t.titel}</span>
+                    {warte && (
+                      <span data-testid="tab-wartet" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn/15 py-px pr-2 pl-1.5 text-[11px] leading-[1.35] font-medium text-warn">
+                        {warte.frage ? <MessageCircleQuestion size={12} strokeWidth={2.2} aria-hidden /> : <Hand size={12} strokeWidth={2.2} aria-hidden />}
+                        {warte.wort}
+                      </span>
+                    )}
                     <TabMarke t={t} />
                     {(t.frei || ordnerName(t.ordner).toLowerCase() !== t.titel.trim().toLowerCase()) && (
                       <span className="max-w-[90px] truncate text-[11px] text-leise">{t.frei ? "frei" : ordnerName(t.ordner)}</span>
                     )}
-                    <span role="img" aria-label={t.laeuft ? "läuft" : "beendet"} title={t.laeuft ? "läuft" : "beendet"}
-                      className={`h-2 w-2 shrink-0 rounded-full ${t.laeuft ? "bg-gut shadow-[0_0_8px_var(--color-gut)]" : "bg-still"}`} />
+                    {warte ? (
+                      <span role="img" aria-label={`wartet auf dich: ${warte.wort}`} className="puls relative h-2 w-2 shrink-0 rounded-full bg-warn text-warn" />
+                    ) : (
+                      <span role="img" aria-label={t.laeuft ? "läuft" : "beendet"} title={t.laeuft ? "läuft" : "beendet"}
+                        className={`h-2 w-2 shrink-0 rounded-full ${t.laeuft ? "bg-gut shadow-[0_0_8px_var(--color-gut)]" : "bg-still"}`} />
+                    )}
                   </button>
                 )}
                 <button type="button" onClick={() => p.onVerschieben(t.id)} title="In anderen Bereich" aria-label={`${t.titel} in anderen Bereich verschieben`}
