@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useEffect, type ReactNode } from "react";
+import { Component, Suspense, lazy, type ReactNode } from "react";
 import { Activity, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users, Settings, Library } from "lucide-react";
 import { NichtAngemeldet, standNeuLaden, useStand } from "./daten.ts";
 import { ANSICHTEN, useOrt, type Ansicht } from "./navigation.ts";
@@ -13,7 +13,6 @@ import { Optimieren } from "./ansichten/Optimieren.tsx";
 import { Projekte } from "./ansichten/Projekte.tsx";
 import { Team } from "./ansichten/Team.tsx";
 import { Dienste } from "./ansichten/Dienste.tsx";
-import { diensteLaden, useDienste } from "./dienste.ts";
 
 // Monaco und xterm sind groß und werden erst geladen, wenn man die Ansicht öffnet.
 const Dateien = lazy(() => import("./ansichten/Dateien.tsx").then((m) => ({ default: m.Dateien })));
@@ -61,10 +60,10 @@ function Rahmen() {
   const { ansicht } = useOrt();
   const offen = stand.befunde.filter((b) => b.schwere === "hoch" || b.schwere === "mittel").length;
   const neueste = stand.claude[0];
-  // Zahl der claude.ai-Konnektoren für die Navigation: ein Abruf ohne Statuslauf, Fehler bleiben still
-  const diensteDaten = useDienste();
-  useEffect(() => { if (!diensteDaten) diensteLaden().catch(() => {}); }, [diensteDaten]);
-  const konnektoren = diensteDaten?.dienste.filter((d) => d.quelle === "claude.ai").length ?? 0;
+  // Nur Hauptsitzungen zählen, Subagenten hängen an ihrer Elternsitzung
+  const offene = stand.live.filter((l) => !l.eltern);
+  const arbeitende = offene.filter((l) => l.arbeitet);
+  const vorn = arbeitende[0] ?? offene[0];
 
   return (
     <div className="grid min-h-screen grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
@@ -95,8 +94,8 @@ function Rahmen() {
                       {offen}
                     </span>
                   )}
-                  {a === "sitzungen" && stand.live.length > 0 && (
-                    <span className="absolute top-2 right-2 xl:static xl:ml-auto"><Pulspunkt zustand={stand.live[0].zustand} groesse={7} /></span>
+                  {a === "sitzungen" && arbeitende.length > 0 && (
+                    <span className="absolute top-2 right-2 xl:static xl:ml-auto"><Pulspunkt zustand={arbeitende[0].zustand} groesse={7} /></span>
                   )}
                 </a>
               </li>
@@ -109,26 +108,22 @@ function Rahmen() {
             <div className="text-still">Claude Code</div>
             <div className="text-text" title={neueste?.pfad}>{neueste ? `Version ${neueste.version}` : "nicht gefunden"}</div>
           </div>
-          <div>
-            <a href="#/dienste" className="text-still hover:text-text">Verbundene Dienste</a>
-            {stand.mcp.map((m) => (
-              <div key={m.name} className="flex items-center gap-1.5 text-text" title={m.ziel}><Plug size={12} className="text-leise" aria-hidden />{m.name}</div>
-            ))}
-            {konnektoren > 0 && <a href="#/dienste" className="mt-0.5 block text-leise hover:text-text">und {konnektoren} aus claude.ai</a>}
-          </div>
         </div>
       </nav>
 
       <div className="raster min-w-0">
         <header className="sticky top-0 z-20 flex h-12 items-center gap-5 border-b border-linie bg-tiefsee/70 px-6 text-[13px] text-leise backdrop-blur-xl lg:px-10">
-          {stand.live.length > 0 ? (
+          {vorn ? (
             <a href="#/sitzungen" className="flex min-w-0 items-center gap-2.5 hover:text-text">
-              <Pulspunkt zustand={stand.live[0].zustand} />
-              <span className="text-text">{stand.live.length === 1 ? "1 Sitzung aktiv" : `${stand.live.length} Sitzungen aktiv`}</span>
-              <span className="truncate">{stand.live[0].titel}, {zustandWort(stand.live[0].zustand)}</span>
+              <Pulspunkt zustand={vorn.zustand} />
+              <span className="shrink-0 text-text">
+                {offene.length === 1 ? "1 Sitzung offen" : `${offene.length} Sitzungen offen`}
+                {arbeitende.length > 0 && `, ${arbeitende.length} ${arbeitende.length === 1 ? "arbeitet" : "arbeiten"}`}
+              </span>
+              <span className="truncate">{vorn.titel}, {zustandWort(vorn.zustand)}</span>
             </a>
           ) : (
-            <span>Keine Sitzung aktiv</span>
+            <span>Keine Sitzung offen</span>
           )}
           <button type="button" onClick={() => void standNeuLaden().catch(() => {})} title="Bestand jetzt neu einlesen"
             className="ml-auto shrink-0 rounded-full px-2.5 py-0.5 hover:bg-white/[0.05] hover:text-text">Stand {uhrzeit(stand.erstellt)} Uhr</button>

@@ -12,6 +12,8 @@ export function Kommandozentrum() {
   const stand = useStand();
   const [aktiv, setAktiv] = useState<number | null>(null);
   const [tabelle, setTabelle] = useState(false);
+  // Nur Hauptsitzungen, Subagenten zählen nicht als eigene Sitzung
+  const offen = stand.live.filter((l) => !l.eltern);
   const gesamt = stand.kontext.reduce((s, r) => s + r.tokens, 0);
   const index = stand.kontext.find((r) => r.auslastung)?.auslastung;
   const dreissig = stand.tage.reduce((s, t) => s + summe(t.tokens), 0);
@@ -72,11 +74,11 @@ export function Kommandozentrum() {
 
         <div className="grid min-w-0 content-start gap-5">
           <Paneel titel="Jetzt aktiv" id="aktiv" rechts={<a href="#/sitzungen" className="inline-flex items-center gap-1 hover:text-text">Alle Sitzungen<ArrowUpRight size={14} aria-hidden /></a>}>
-            {stand.live.length === 0 ? (
-              <Leer>Gerade arbeitet keine Sitzung. Starte eine im Terminal.</Leer>
+            {offen.length === 0 ? (
+              <Leer>Gerade ist keine Sitzung offen. Starte eine im Terminal.</Leer>
             ) : (
               <ul className="space-y-2">
-                {stand.live.map((l) => (
+                {offen.map((l) => (
                   <li key={l.id} className="rounded-[12px] border border-linie bg-white/[0.02] px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <Pulspunkt zustand={l.zustand} />

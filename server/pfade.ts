@@ -14,6 +14,8 @@ export function wurzeln() {
     skills: path.join(claude, "skills"),
     plaene: path.join(claude, "plans"),
     transkripte: path.join(claude, "projects"),
+    // Register der laufenden Claude-Prozesse
+    sitzungsRegister: path.join(claude, "sessions"),
     arbeit,
     // Eigener leerer Ordner für Chats ohne Projekt
     frei: path.join(arbeit, "Claude", "_frei"),

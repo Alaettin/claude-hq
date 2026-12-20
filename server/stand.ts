@@ -4,6 +4,8 @@ import { inventar, skillOverrides, type Datei } from "./inventar.ts";
 import { projekte } from "./projekte.ts";
 import { liveRunde } from "./sitzungen/live.ts";
 import { verlauf, tagVon, type TokenSumme } from "./sitzungen/verlauf.ts";
+import { leseRegister } from "./sitzungen/register.ts";
+import { tabTitelJeSitzung, waehleTitel } from "./sitzungen/titel.ts";
 import { alleBefunde, sortiereBefunde } from "./befunde/index.ts";
 import { pruefeTeam } from "./befunde/team.ts";
 import { alleLaeufe, familie, rollen, werteAus } from "./team.ts";
@@ -78,7 +80,11 @@ const summe = (z: TokenSumme) => z.ein + z.aus + z.cacheLesen + z.cacheSchreiben
 
 export async function gesamtstand(jetzt = Date.now()) {
   const dateien: Datei[] = await inventar();
-  const [proj, live, hist, claude, mcp] = await Promise.all([projekte(dateien), liveRunde(jetzt), verlauf(), claudeKandidaten(), mcpServer()]);
+  const [proj, live, histRoh, claude, mcp, register] = await Promise.all([projekte(dateien), liveRunde(jetzt), verlauf(), claudeKandidaten(), mcpServer(), leseRegister()]);
+  // Gleiche Namen wie in der Live-Liste: HQ-Tab, Register, custom-title, ai-title, erster Prompt
+  const tabs = tabTitelJeSitzung();
+  const regName = new Map(register.map((r) => [r.sessionId, r.name]));
+  const hist = histRoh.map((s) => ({ ...s, titel: waehleTitel({ tab: tabs.get(s.id), register: regName.get(s.id), custom: s.customTitel, ai: s.titel, prompt: s.ersterPrompt ?? s.prompt }) }));
   const k = neuerKontext(dateien, proj, jetzt);
   const [grund, ringe, rl, laeufe] = await Promise.all([alleBefunde(k), kontextringe(k), rollen(proj), alleLaeufe()]);
   // Kopf: jede Hauptsitzung mit dem Modell, das dort die meisten Antworten gab
@@ -119,7 +125,7 @@ export async function gesamtstand(jetzt = Date.now()) {
     dateien,
     projekte: proj,
     live,
-    sitzungen: hist.map(({ tage: _t, pos: _p, letzteNachricht: _l, werkzeuge: w, ...rest }) => ({
+    sitzungen: hist.map(({ tage: _t, pos: _p, letzteNachricht: _l, werkzeuge: w, customTitel: _c, ersterPrompt: _e, ...rest }) => ({
       ...rest,
       tokensGesamt: summe(rest.tokens),
       werkzeugeTop: Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 5),

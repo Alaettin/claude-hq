@@ -49,6 +49,25 @@ export interface DenkEintrag extends Basis { art: "denken"; text: string; fertig
 export interface WerkzeugEintrag extends Basis {
   art: "werkzeug"; name: string; eingabe: Record<string, unknown> | null;
   ergebnis: string | null; fehler: boolean; fertig: boolean;
+  /** Nur beim HQ-Bildwerkzeug (name BILD_WERKZEUG): Fortschritt und Ergebnis der Bilderzeugung über das ChatGPT-Abo */
+  bild?: BildStand;
+}
+/** Name, unter dem Claude das Bildwerkzeug von HQ sieht */
+export const BILD_WERKZEUG = "mcp__hq__bild";
+export type BildSchritt = "start" | "verbindet" | "zeichnet" | "speichert" | "fertig" | "fehler";
+export interface BildStand {
+  schritt: BildSchritt;
+  /** Zeitpunkt des Starts (ms), die Seite zählt die Sekunden selbst hoch */
+  start: number;
+  /** Dauer in ms, sobald fertig oder fehlgeschlagen */
+  dauer: number | null;
+  /** Anzeigename des Bildmodells, etwa "gpt-image-2" */
+  modell: string;
+  /** UUID der Bilddatei, abrufbar unter /api/bilder/<id>; null bis fertig */
+  id: string | null;
+  /** Vorschlag für den Dateinamen beim Download, ohne Endung */
+  name: string;
+  fehler: string | null;
 }
 export type FreigabeAntwort = "erlauben" | "immer" | "ablehnen";
 /**

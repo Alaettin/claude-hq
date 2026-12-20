@@ -37,6 +37,8 @@ export function Sitzungen() {
     try { await sitzungOeffnen(s); } finally { setStartet(null); }
   };
 
+  // Karten nur für Hauptsitzungen, Subagenten stehen als Zeilen in der Karte ihrer Elternsitzung
+  const haupt = stand.live.filter((l) => !l.eltern);
   const auswahl = stand.sitzungen.find((s) => s.id === gewaehlt) ?? null;
   const gesamt = stand.sitzungen.reduce((s, x) => s + x.tokensGesamt, 0);
   const nachrichten = stand.sitzungen.reduce((s, x) => s + x.nachrichten, 0);
@@ -48,9 +50,9 @@ export function Sitzungen() {
         unter={`${stand.sitzungen.length} Sitzungen mit ${zahl(nachrichten)} Nachrichten von dir und ${kurz(gesamt)} verarbeiteten Tokens. Laufende Sitzungen stehen oben.`}
       />
 
-      {stand.live.length > 0 && (
+      {haupt.length > 0 && (
         <div className="mb-5 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-          {stand.live.map((l) => (
+          {haupt.map((l) => (
             <div key={l.id} className="glas relative overflow-hidden px-5 py-4">
               <div className="pointer-events-none absolute -top-16 -right-10 h-40 w-40 rounded-full bg-glut/10 blur-2xl" />
               <div className="flex items-center gap-2.5">
@@ -62,6 +64,13 @@ export function Sitzungen() {
                 <ZustandMarke zustand={l.zustand} />
                 {l.ziel && <span className="truncate text-leise">{l.ziel}</span>}
               </div>
+              {stand.live.filter((x) => x.eltern === l.id).map((x) => (
+                <div key={x.id} className="mt-2 flex min-w-0 items-center gap-2 border-t border-linie pt-2 text-[13px]">
+                  <Pulspunkt zustand={x.zustand} />
+                  <span className="min-w-0 truncate text-text">{x.titel}</span>
+                  <span className="ml-auto shrink-0"><ZustandMarke zustand={x.zustand} /></span>
+                </div>
+              ))}
               <div className="mt-4 flex gap-2">
                 <Knopf klein art="rand" disabled={startet === l.id}
                   onClick={() => void oeffne(l.id, stand.sitzungen.find((x) => x.id === l.id))}>

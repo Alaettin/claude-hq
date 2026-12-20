@@ -2,7 +2,7 @@
 // bewusst nicht über DOMPurify (chat-text.ts); die Data-URL wird nur aus geprüften Typen gebildet.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ImageOff, X } from "lucide-react";
+import { Download, ImageOff, X } from "lucide-react";
 import { CHAT_BILDTYPEN, type ChatBild } from "./chat-typen.ts";
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -45,7 +45,8 @@ export function NutzerBilder({ bilder }: { bilder: ChatBild[] }) {
 }
 
 /** Dialog per Portal an document.body (backdrop-filter in der Seite würde position:fixed einsperren). Esc schließt, der Fokus bleibt im Dialog. */
-function Grossansicht({ url, n, onZu }: { url: string; n: number; onZu: () => void }) {
+export function Grossansicht({ url, n, onZu, label, download }: { url: string; n: number; onZu: () => void; label?: string; download?: { href: string } }) {
+  const text = label ?? `Angehängtes Bild ${n}`;
   const zu = useRef<HTMLButtonElement>(null);
   const zuRef = useRef(onZu);
   zuRef.current = onZu;
@@ -61,14 +62,20 @@ function Grossansicht({ url, n, onZu }: { url: string; n: number; onZu: () => vo
     return () => document.removeEventListener("keydown", taste, true);
   }, []);
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={`Angehängtes Bild ${n}`} data-testid="bild-gross"
+    <div role="dialog" aria-modal="true" aria-label={text} data-testid="bild-gross"
       onClick={onZu}
       className="fixed inset-0 z-[100] grid place-items-center bg-black/80 p-6">
-      <img src={url} alt={`Angehängtes Bild ${n}`} onClick={(e) => { e.stopPropagation(); zu.current?.focus(); }} className="max-h-full max-w-full rounded-[8px] object-contain shadow-[0_20px_60px_-10px_rgb(0_0_0/0.9)]" />
+      <img src={url} alt={text} onClick={(e) => { e.stopPropagation(); zu.current?.focus(); }} className="max-h-full max-w-full rounded-[8px] object-contain shadow-[0_20px_60px_-10px_rgb(0_0_0/0.9)]" />
       <button ref={zu} type="button" onClick={onZu} aria-label="Großansicht schließen (Esc)"
         className="absolute top-4 right-4 grid h-9 w-9 place-items-center rounded-full border border-linie-stark bg-[#0d1428] text-text hover:border-glut/60">
         <X size={16} aria-hidden />
       </button>
+      {download && (
+        <a href={download.href} download onClick={(e) => e.stopPropagation()} aria-label="Bild herunterladen"
+          className="absolute top-4 right-16 grid h-9 w-9 place-items-center rounded-full border border-linie-stark bg-[#0d1428] text-text hover:border-glut/60">
+          <Download size={16} aria-hidden />
+        </a>
+      )}
     </div>,
     document.body,
   );

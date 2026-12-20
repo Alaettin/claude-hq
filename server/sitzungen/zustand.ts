@@ -24,7 +24,11 @@ interface Letzte { art: "werkzeug" | "text" | "denkt" | "ergebnis" | "eingabe" |
 export interface Sitzung {
   id: string;
   titel: string | null;
+  // custom-title aus dem Transkript (von Hand vergebener Name)
+  customTitel: string | null;
   prompt: string | null;
+  // Erster Prompt der Sitzung; das Lesefenster beginnt mitten in der Datei, daher aus dem Kopf der Datei gesetzt
+  ersterPrompt: string | null;
   offen: Map<string, Offen>;
   letzte: Letzte | null;
   geaendert: number;
@@ -40,10 +44,29 @@ export interface Anzeige {
   werkzeug?: string;
   ziel?: string;
   seit: number;
+  // Hauptsitzung: Register meldet busy. Subagent: arbeitet, solange die Elternsitzung busy ist
+  arbeitet: boolean;
+}
+
+const ARBEITEND = new Set<Zustand>(["liest", "schreibt", "fuehrtaus", "web", "werkzeug", "delegiert", "denkt"]);
+export const istArbeitend = (z: Zustand) => ARBEITEND.has(z);
+
+// Das Register weiß, ob der Prozess wirklich arbeitet; das Transkript nur, was zuletzt geschrieben wurde.
+// Nicht busy ⇒ nie ein arbeitender Zustand: wartet er auf eine Freigabe, "freigabe", sonst "fertig" bzw. "ruht".
+export function mitStatus(a: Anzeige, busy: boolean, wartet: boolean, jetzt: number): Anzeige {
+  // busy heißt auch: keine offene Freigabe (die meldet das Register als waiting). Die Zeitschwelle aus dem
+  // Transkript hält sonst jeden langen Befehl für eine Freigabe.
+  if (busy) {
+    const zustand = a.zustand === "ruht" ? "denkt" : a.zustand === "freigabe" && a.werkzeug ? kategorie(a.werkzeug) : a.zustand;
+    return { ...a, arbeitet: true, zustand };
+  }
+  if (!ARBEITEND.has(a.zustand)) return { ...a, arbeitet: false };
+  if (wartet) return { ...a, arbeitet: false, zustand: "freigabe" };
+  return { ...a, arbeitet: false, werkzeug: undefined, ziel: undefined, zustand: jetzt - a.seit > RUHT_NACH ? "ruht" : "fertig" };
 }
 
 export function neueSitzung(id: string, extra: Partial<Sitzung> = {}): Sitzung {
-  return { id, titel: null, prompt: null, offen: new Map(), letzte: null, geaendert: 0, ...extra };
+  return { id, titel: null, customTitel: null, prompt: null, ersterPrompt: null, offen: new Map(), letzte: null, geaendert: 0, ...extra };
 }
 
 export function kategorie(name: string): Zustand {
@@ -78,6 +101,17 @@ export function zielVon(name: string, input: Record<string, unknown> = {}): stri
   return "";
 }
 
+// Text einer echten Nutzereingabe (kein Werkzeugergebnis, keine Systemhinweise, keine Zusammenfassung), sonst null
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function nutzerPrompt(o: any): string | null {
+  if (!o || o.type !== "user" || o.isMeta || o.isCompactSummary) return null;
+  const inhalt = o.message?.content;
+  const text = typeof inhalt === "string" ? inhalt
+    : Array.isArray(inhalt) ? inhalt.filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("\n") : "";
+  const t = text.trim();
+  return t && !t.startsWith("<") && !t.startsWith("[Request interrupted") ? t : null;
+}
+
 function zeit(o: { timestamp?: string }, ersatz: number) {
   const t = Date.parse(o.timestamp ?? "");
   return Number.isFinite(t) ? t : ersatz;
@@ -89,6 +123,9 @@ export function verarbeiteZeile(s: Sitzung, o: any, jetzt = Date.now()) {
   switch (o.type) {
     case "ai-title":
       if (o.aiTitle) s.titel = o.aiTitle;
+      return;
+    case "custom-title":
+      if (o.customTitle) s.customTitel = o.customTitle;
       return;
     case "last-prompt":
       if (o.lastPrompt) s.prompt = o.lastPrompt;
@@ -141,8 +178,14 @@ function eingabe(s: Sitzung, text: string, t: number) {
   else s.letzte = { art: "eingabe", t };
 }
 
-export function anzeige(s: Sitzung, jetzt = Date.now()): Anzeige | null {
-  if (jetzt - s.geaendert > ABWESEND_NACH) return null;
+// Zustand aus dem Transkript. Hauptsitzungen aus dem Register haben kein Alterslimit, sie laufen ja noch.
+export function anzeige(s: Sitzung, jetzt = Date.now(), ohneAlter = false): Anzeige | null {
+  if (!ohneAlter && jetzt - s.geaendert > ABWESEND_NACH) return null;
+  const a = zustandAus(s, jetzt);
+  return { ...a, arbeitet: ARBEITEND.has(a.zustand) };
+}
+
+function zustandAus(s: Sitzung, jetzt: number): Omit<Anzeige, "arbeitet"> {
   const basis = {
     id: s.id,
     titel: s.beschreibung || s.titel || (s.prompt ? s.prompt.slice(0, 80) : "Neue Sitzung"),

@@ -5,7 +5,7 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { Bereich } from "../terminal/Bereich.tsx";
-import type { ChatEintrag, ChatVomClient, ChatZustand } from "../terminal/chat-typen.ts";
+import { BILD_WERKZEUG, type BildStand, type ChatEintrag, type ChatVomClient, type ChatZustand } from "../terminal/chat-typen.ts";
 import type { TerminalInfo } from "../terminal/typen.ts";
 import { szenarioS } from "./subagenten.ts";
 
@@ -21,6 +21,7 @@ const INFOS: Record<string, TerminalInfo> = {
   e: { id: "e", art: "chat", ordner: ORDNER, titel: "Plan", sitzung: "s-e", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "plan" },
   g: { id: "g", art: "chat", ordner: ORDNER, titel: "claude-hq", sitzung: "s-g", start: min(0), ende: null, code: null, laeuft: true, modell: "opus", modus: "default" },
   s: { id: "s", art: "chat", ordner: ORDNER, titel: "Subagenten", sitzung: "s-s", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "auto" },
+  i: { id: "i", art: "chat", ordner: ORDNER, titel: "Bilder", sitzung: "s-i", start: min(0), ende: null, code: null, laeuft: true, modell: "fable", modus: "auto" },
   t: { id: "t", art: "claude", ordner: ORDNER, titel: "Claude im Terminal", sitzung: null, start: min(0), ende: null, code: null, laeuft: true },
   p: { id: "p", art: "powershell", ordner: ORDNER, titel: "PowerShell", sitzung: null, start: min(0), ende: null, code: null, laeuft: true },
 };
@@ -166,7 +167,24 @@ function szenarioD(): ChatEintrag[] {
   ];
 }
 
-const START: Record<string, () => ChatEintrag[]> = { s: szenarioS, a: szenarioA, b: szenarioB, c: () => [], d: szenarioD, e: szenarioE, g: szenarioG };
+// Tab i: Bildkarte in allen Zuständen. Das Bild unter /api/bilder gibt es ohne Server nicht, siehe BILD_ATTRAPPE.
+const BILD_ID = "3f2b8c1e-5a6d-4e7f-9b0a-1c2d3e4f5a6b";
+const BILD_PROMPT = "Ein futuristisches Kommandozentrum bei Nacht, Glas-Paneele, cyanfarbene Neonlinien, Blick von oben";
+function szenarioI(): ChatEintrag[] {
+  const bild = (schritt: BildStand["schritt"], extra: Partial<BildStand> = {}): BildStand =>
+    ({ schritt, start: Date.now() - 12_000, dauer: null, modell: "gpt-image-2", id: null, name: "kommandozentrum", fehler: null, ...extra });
+  const w = (id: string, m: number, b: BildStand | undefined, fertig: boolean, fehler = false): ChatEintrag =>
+    ({ id, art: "werkzeug", zeit: min(m), name: BILD_WERKZEUG, eingabe: { prompt: BILD_PROMPT, name: "kommandozentrum" }, ergebnis: null, fehler, fertig, bild: b });
+  return [
+    { id: "n1", art: "nutzer", zeit: min(0), text: "Mach mir vier Bilder fürs Titelbild, ein Zustand pro Karte." },
+    w("b0", 1, undefined, false),
+    w("b1", 2, bild("zeichnet"), false),
+    w("b2", 3, bild("fertig", { dauer: 29_400, id: BILD_ID }), true),
+    w("b3", 4, bild("fehler", { dauer: 4_100, fehler: "ChatGPT ist nicht angemeldet (codex login)" }), true, true),
+  ];
+}
+
+const START: Record<string, () => ChatEintrag[]> = { i: szenarioI, s: szenarioS, a: szenarioA, b: szenarioB, c: () => [], d: szenarioD, e: szenarioE, g: szenarioG };
 
 // Attrappe für WebSocket: gleiche Oberfläche, wie Chat.tsx sie nutzt
 class Attrappe {
@@ -265,6 +283,14 @@ class Attrappe {
   close() { this.timer.forEach(clearTimeout); this.readyState = 3; }
 }
 (window as unknown as { WebSocket: unknown }).WebSocket = Attrappe;
+
+// Ohne HQ-Server liefert /api/bilder/<id> nichts: Schlägt das Laden fehl, tritt ein Beispielbild an die Stelle.
+const BILD_ATTRAPPE = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="1024" viewBox="0 0 1536 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a0f1e"/><stop offset="1" stop-color="#2a1a5e"/></linearGradient></defs><rect width="1536" height="1024" fill="url(#g)"/><g fill="none" stroke="#5ee6ff" stroke-width="3" opacity=".8"><circle cx="768" cy="512" r="260"/><circle cx="768" cy="512" r="170"/><path d="M200 800 L768 512 L1340 800 M768 512 V120"/></g><circle cx="768" cy="512" r="16" fill="#9b7bff"/></svg>`);
+window.addEventListener("error", (ev) => {
+  const t = ev.target;
+  if (t instanceof HTMLImageElement && t.src.includes("/api/bilder/") && t.src !== BILD_ATTRAPPE) t.src = BILD_ATTRAPPE;
+}, true);
 
 function Vorschau() {
   const q = new URLSearchParams(location.search);

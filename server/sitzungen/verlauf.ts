@@ -5,6 +5,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { wurzeln } from "../pfade.ts";
+import { nutzerPrompt } from "./zustand.ts";
 
 export interface TokenSumme { ein: number; aus: number; cacheLesen: number; cacheSchreiben: number }
 
@@ -15,7 +16,11 @@ export interface Verlaufseintrag {
   // Arbeitsordner der Sitzung, für Fortsetzen im richtigen Ordner
   cwd: string | null;
   titel: string | null;
+  // custom-title aus dem Transkript
+  customTitel: string | null;
   prompt: string | null;
+  // Erster Prompt der Sitzung (prompt ist der letzte)
+  ersterPrompt: string | null;
   beginn: number | null;
   ende: number | null;
   groesse: number;
@@ -52,6 +57,10 @@ export function verarbeiteVerlaufszeile(e: Verlaufseintrag, zeile: string) {
     try { e.titel = JSON.parse(zeile).aiTitle ?? e.titel; } catch {}
     return;
   }
+  if (zeile.startsWith('{"type":"custom-title"')) {
+    try { e.customTitel = JSON.parse(zeile).customTitle ?? e.customTitel; } catch {}
+    return;
+  }
   if (zeile.startsWith('{"type":"last-prompt"')) {
     try { e.prompt = JSON.parse(zeile).lastPrompt ?? e.prompt; } catch {}
     return;
@@ -74,6 +83,7 @@ export function verarbeiteVerlaufszeile(e: Verlaufseintrag, zeile: string) {
     const istText = typeof inhalt === "string"
       || (Array.isArray(inhalt) && inhalt.some((c: { type?: string }) => c.type === "text"));
     if (istText && !o.isMeta && !o.isCompactSummary) e.nachrichten++;
+    if (!e.ersterPrompt) e.ersterPrompt = nutzerPrompt(o);
     return;
   }
   for (const c of o.message?.content ?? []) {
@@ -96,7 +106,7 @@ export function verarbeiteVerlaufszeile(e: Verlaufseintrag, zeile: string) {
 
 export function neuerEintrag(datei: string, ordner: string): Verlaufseintrag {
   return {
-    id: path.basename(datei, ".jsonl"), datei, ordner, cwd: null, titel: null, prompt: null, beginn: null, ende: null,
+    id: path.basename(datei, ".jsonl"), datei, ordner, cwd: null, titel: null, customTitel: null, prompt: null, ersterPrompt: null, beginn: null, ende: null,
     groesse: 0, nachrichten: 0, tokens: leer(), tage: {}, werkzeuge: {}, modelle: {}, jeModell: {}, letztesModell: null, pos: 0, letzteNachricht: null,
   };
 }
@@ -134,8 +144,8 @@ export async function verlauf(cachePfad = path.join(wurzeln().hq, "index.json"))
       const datei = path.join(w.transkripte, ordner, n);
       let st;
       try { st = await fsp.stat(datei); } catch { continue; }
-      // Einträge aus einer älteren Fassung ohne cwd oder ohne Tokens je Modell einmal neu lesen
-      const e = cache[datei] && "cwd" in cache[datei] && "jeModell" in cache[datei] ? cache[datei] : neuerEintrag(datei, ordner);
+      // Einträge aus einer älteren Fassung ohne cwd, Tokens je Modell oder ersten Prompt einmal neu lesen
+      const e = cache[datei] && "cwd" in cache[datei] && "jeModell" in cache[datei] && "ersterPrompt" in cache[datei] ? cache[datei] : neuerEintrag(datei, ordner);
       await aktualisiere(e, st.size);
       ergebnis.push(e);
     }

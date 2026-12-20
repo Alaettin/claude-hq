@@ -15,7 +15,7 @@ for (const d of stand.dateien) {
 const ziel = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "web", "public", "schnappschuss.json");
 await fs.mkdir(path.dirname(ziel), { recursive: true });
 await fs.writeFile(ziel, JSON.stringify({ ...stand, inhalte }));
-console.log(`Schnappschuss in ${((Date.now() - start) / 1000).toFixed(1)} s: ${stand.dateien.length} Dateien, ${stand.projekte.length} Projekte, ${stand.sitzungen.length} Sitzungen, ${stand.live.length} live, ${stand.befunde.length} Befunde`);
+console.log(`Schnappschuss in ${((Date.now() - start) / 1000).toFixed(1)} s: ${stand.dateien.length} Dateien, ${stand.projekte.length} Projekte, ${stand.sitzungen.length} Sitzungen, ${stand.live.filter((l) => !l.eltern).length} offen, ${stand.live.filter((l) => !l.eltern && l.arbeitet).length} arbeiten,${stand.befunde.length} Befunde`);
 console.log("Kontext:", stand.kontext.map((r) => `${r.name} ${r.tokens}`).join(", "));
 console.log("claude:", stand.claude.map((c) => `${c.version} (${c.herkunft})`).join(", "));
 const zaehle: Record<string, number> = {};

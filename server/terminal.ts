@@ -15,6 +15,7 @@ import type { AbfrageFn, ChatSitzung, VerlaufFn } from "./chat.ts";
 import { AUFTRAG_MAX, CHAT_MODELLE, CHAT_MODI } from "../web/src/terminal/chat-typen.ts";
 import { EINSTELLUNG_SCHLUESSEL, leseEinstellungen } from "./einstellungen.ts";
 import type { Einstellungen } from "./einstellungen.ts";
+import { tabQuelle } from "./sitzungen/titel.ts";
 import type { ChatEintrag, ChatModell, ChatModus, ChatVomClient, ChatVomServer } from "../web/src/terminal/chat-typen.ts";
 
 export type Art = "claude" | "powershell" | "chat";
@@ -144,6 +145,8 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
   const w = o.wurzeln;
   const liste = new Map<string, Terminal>();
   const startet = new Map<string, Promise<Terminal>>();
+  // Die Titel der Tabs gelten auch in der Sitzungsliste (stand.ts), ohne dass es dieses Modul importiert
+  tabQuelle(() => liste.values());
   const ablage = path.join(w.hq, "terminals.json");
   let claudePfad: string | null = null;
   const claudeHolen = async () => (claudePfad ??= o.chat?.claudePfad ?? (await claudeKandidaten())[0]?.pfad ?? null);

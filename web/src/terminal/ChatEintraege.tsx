@@ -2,8 +2,9 @@
 // Jeder Eintrag ist memoisiert: Beim Streamen rendert nur der Eintrag, der gerade wächst.
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, ClipboardList, MessageCircleQuestion } from "lucide-react";
-import type { AbschlussEintrag, ChatEintrag, DenkEintrag, HinweisEintrag, NutzerEintrag, TextEintrag, WerkzeugEintrag } from "./chat-typen.ts";
+import { BILD_WERKZEUG, type AbschlussEintrag, type ChatEintrag, type DenkEintrag, type HinweisEintrag, type NutzerEintrag, type TextEintrag, type WerkzeugEintrag } from "./chat-typen.ts";
 import { NutzerBilder } from "./ChatBilder.tsx";
+import { ChatBildKarte } from "./ChatBild.tsx";
 import { laufDauer, markdown, tokens, werkzeugZiel, zeilenDiff } from "./chat-text.ts";
 
 export type Punkt = "text" | "leise" | "laeuft" | "fehler" | "gut" | "violett" | "glut" | "keiner";
@@ -39,10 +40,11 @@ export function Zeile({ punkt, zeit, tief, children, className = "" }: {
 export const EintragAnsicht = memo(function EintragAnsicht({ e, zeit, wartet = false, ruhig = false }: { e: Exclude<ChatEintrag, { art: "freigabe" }>; zeit: string | null; wartet?: boolean; ruhig?: boolean }) {
   switch (e.art) {
     case "nutzer": return <Nutzer e={e} zeit={zeit} />;
-    case "text": return <Text e={e} zeit={zeit} />;
+    // Fertiger Text nur aus Leerraum oder unsichtbaren Zeichen (Claude antwortet nach einem Bild etwa mit U+200B): keine leere Blase
+    case "text": return e.fertig && !/[^\s\u200B-\u200D\u2060\uFEFF]/.test(e.text) ? null : <Text e={e} zeit={zeit} />;
     case "denken": return <Denken e={e} zeit={zeit} />;
     case "werkzeug": return e.name === "AskUserQuestion" || e.name === "ExitPlanMode"
-      ? <Rueckfrage e={e} zeit={zeit} /> : <Werkzeug e={e} zeit={zeit} wartet={wartet} ruhig={ruhig} />;
+      ? <Rueckfrage e={e} zeit={zeit} /> : e.name === BILD_WERKZEUG ? <BildZeile e={e} zeit={zeit} /> : <Werkzeug e={e} zeit={zeit} wartet={wartet} ruhig={ruhig} />;
     case "hinweis": return <Hinweis e={e} zeit={zeit} />;
     case "abschluss": return <Abschluss e={e} zeit={zeit} />;
   }
@@ -104,6 +106,11 @@ function Rueckfrage({ e, zeit }: { e: WerkzeugEintrag; zeit: string | null }) {
       </p>
     </Zeile>
   );
+}
+
+function BildZeile({ e, zeit }: { e: WerkzeugEintrag; zeit: string | null }) {
+  const st = e.bild?.schritt;
+  return <Zeile punkt={st === "fehler" ? "fehler" : st === "fertig" ? "gut" : "laeuft"} zeit={zeit} tief={!!e.eltern}><ChatBildKarte e={e} /></Zeile>;
 }
 
 function Werkzeug({ e, zeit, wartet, ruhig }: { e: WerkzeugEintrag; zeit: string | null; wartet: boolean; ruhig: boolean }) {

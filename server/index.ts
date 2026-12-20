@@ -19,6 +19,9 @@ import { diensteRouten, type DiensteErsatz } from "./dienste.ts";
 import { archivRouten } from "./archiv.ts";
 import { einstellungenRouten } from "./einstellungen.ts";
 import { skillRouten } from "./skills.ts";
+import { UUID, bilderOrdner, bildPfad } from "./bild.ts";
+import { bildName } from "./chat.ts";
+import { typAusBytes } from "../web/src/terminal/chat-typen.ts";
 
 export interface Optionen { port?: number; token?: string; devPorts?: number[]; leise?: boolean; vorwaermen?: boolean; chat?: ChatErsatz; dienste?: DiensteErsatz }
 
@@ -146,6 +149,26 @@ export async function baueServer(opt: Optionen = {}) {
     const id = (req.params as { id: string }).id;
     const [laeufe, kopf] = await Promise.all([laeufeDerSitzung(id), kopfDerSitzung(id)]);
     return { laeufe, kopf };
+  });
+  // Erzeugte Bilder (hinter der Token-Prüfung oben). Nur UUID, Pfad per realpath im Bilderordner, Typ aus den Magic Bytes
+  app.get("/api/bilder/:id", async (req, reply) => {
+    const id = String((req.params as { id: string }).id);
+    if (!UUID.test(id)) return reply.code(400).send({ fehler: "Ungültige Bild-ID" });
+    let daten: Buffer;
+    try {
+      const echt = await fs.realpath(bildPfad(id));
+      const ordner = await fs.realpath(bilderOrdner());
+      if (path.dirname(echt) !== ordner) return reply.code(404).send({ fehler: "Bild nicht gefunden" });
+      daten = await fs.readFile(echt);
+    } catch { return reply.code(404).send({ fehler: "Bild nicht gefunden" }); }
+    const typ = typAusBytes(daten.subarray(0, 12));
+    if (typ !== "image/png" && typ !== "image/jpeg" && typ !== "image/webp") return reply.code(404).send({ fehler: "Bild nicht gefunden" });
+    reply.header("cache-control", "private, max-age=31536000, immutable").header("x-content-type-options", "nosniff").type(typ);
+    if ((req.query as { download?: string }).download === "1") {
+      const ende = typ === "image/jpeg" ? "jpg" : typ === "image/webp" ? "webp" : "png";
+      reply.header("content-disposition", `attachment; filename="${bildName((req.query as { name?: string }).name)}.${ende}"`);
+    }
+    return reply.send(daten);
   });
   await terminalRouten(app, { wurzeln: wurzeln(), chat: opt.chat });
   await diensteRouten(app, { ersatz: opt.dienste });

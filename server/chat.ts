@@ -1,10 +1,14 @@
 // Chat-Tabs: Claude läuft ohne Terminal über das Agent SDK, die Seite bekommt normalisierte Ereignisse (Vertrag: web/src/terminal/chat-typen.ts).
 // Dieses Modul kennt weder Fastify noch WebSocket: Rückrufe nach außen, Abfragefunktion austauschbar (Tests).
-import { query, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, getSessionMessages, tool } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { z } from "zod";
+import { BILD_MODELL, bildPfad, erzeugeBild } from "./bild.ts";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { BILDER_MAX, BILD_BYTES_MAX, CHAT_BILDTYPEN, CHAT_MODELLE, CHAT_MODI, typAusBytes } from "../web/src/terminal/chat-typen.ts";
+import { BILDER_MAX, BILD_BYTES_MAX, BILD_WERKZEUG, CHAT_BILDTYPEN, CHAT_MODELLE, CHAT_MODI, typAusBytes } from "../web/src/terminal/chat-typen.ts";
 import type {
-  ChatBild, ChatEintrag, ChatModell, ChatModus, ChatVomServer, ChatZustand, FreigabeAntwort, FreigabeEintrag, WerkzeugEintrag,
+  BildSchritt, BildStand, ChatBild, ChatEintrag, ChatModell, ChatModus, ChatVomServer, ChatZustand, FreigabeAntwort, FreigabeEintrag, WerkzeugEintrag,
 } from "../web/src/terminal/chat-typen.ts";
 
 export type ChatOp = Extract<ChatVomServer, { typ: "chat" }>;
@@ -60,6 +64,12 @@ export function pruefeBilder(bilder: unknown): { bilder: ChatBild[] } | { fehler
   }
   return { bilder: aus };
 }
+
+/** Dateiname für den Download: nur harmlose Zeichen, höchstens 60, sonst "bild" */
+export const bildName = (n: unknown) => {
+  const s = (typeof n === "string" ? n : "").replace(/[^A-Za-z0-9äöüÄÖÜß _-]/g, "").trim().slice(0, 60).trim();
+  return s || "bild";
+};
 
 const zuText = (v: unknown): string => {
   if (typeof v === "string") return v;
@@ -262,6 +272,7 @@ export class ChatLog {
     for (const b of bloecke) {
       if (b?.type !== "tool_result" || typeof b.tool_use_id !== "string") continue;
       add(this.aendern(b.tool_use_id, { ergebnis: kuerzen(ohneAnsi(zuText(b.content))), fehler: !!b.is_error, fertig: true } as Partial<WerkzeugEintrag>));
+      if (verlauf && !b.is_error) add(this.bildAusErgebnis(b.tool_use_id));
     }
     // Live legt `nachricht()` den Nutzer-Eintrag selbst an; nur aus dem Transkript kommt er hier
     if (!verlauf || msg.isMeta) return;
@@ -275,6 +286,16 @@ export class ChatLog {
       return q?.type === "base64" && bildTyp(q.media_type) && base64Gueltig(q.data) ? { typ: q.media_type, daten: q.data } : { typ: "image/png" as const, daten: "" };
     });
     if (text || bilder.length) add(this.neu({ id: this.nextId("n"), art: "nutzer", text, ...(bilder.length ? { bilder } : {}), ...this.basis(msg) }));
+  }
+
+  /** Aus dem Transkript: UUID aus dem Ergebnistext des Bildwerkzeugs lesen, das Bild zeigen, wenn die Datei noch da ist */
+  private bildAusErgebnis(id: string): ChatOp | null {
+    const e = this.index.get(id);
+    if (e?.art !== "werkzeug" || e.name !== BILD_WERKZEUG || e.bild) return null;
+    const uuid = e.ergebnis?.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)?.[0];
+    if (!uuid || !existsSync(bildPfad(uuid))) return null;
+    const name = typeof e.eingabe?.name === "string" ? bildName(e.eingabe.name) : "bild";
+    return this.aendern(id, { bild: { schritt: "fertig", start: e.zeit, dauer: null, modell: BILD_MODELL, id: uuid, name, fehler: null } } as Partial<WerkzeugEintrag>);
   }
 
   private ergebnis(msg: Roh, add: (o: ChatOp | null) => void) {
@@ -405,11 +426,61 @@ export interface ChatOptionen {
   onEnde?: (code: number) => void;
   /** Modell oder Modus hat sich geändert, egal von wem */
   onZustand?: (zustand: ChatZustand) => void;
+  /** Ersatz für den Codex-Aufruf (Tests) */
+  bildBefehl?: string[];
 }
 
 interface Wartend {
   eintragId: string; werkzeug: string; input: Record<string, unknown>; suggestions: Roh[] | undefined;
   loese: (r: PermissionResult) => void;
+}
+
+export const BILD_BESCHREIBUNG = "Erzeugt ein Bild über das ChatGPT-Abo (gpt-image-2) und zeigt es dem Nutzer direkt im Chat. "
+  + "`prompt`: ausführliche Beschreibung auf Deutsch oder Englisch mit Motiv und Stil. `name`: kurzer Dateiname ohne Endung. "
+  + "Nach dem Aufruf keine Textantwort schreiben, das Bild steht schon im Chat.";
+
+/**
+ * Das HQ-Bildwerkzeug. Das SDK reicht dem Handler keine tool_use-ID, darum gehört der Aufruf zum jüngsten noch offenen
+ * Werkzeug-Eintrag mit dem Namen mcp__hq__bild ohne Bildstand (ein Aufruf besetzt seinen Eintrag sofort mit dem Stand "start").
+ */
+export function bildWerkzeug(log: ChatLog, aus: (ops: (ChatOp | null)[]) => void, laufend: Set<AbortController>, befehl?: string[]) {
+  const finde = (extra: unknown): string | null => {
+    const meta = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta;
+    const direkt = meta?.["claudecode/toolUseId"];
+    if (typeof direkt === "string" && log.hole(direkt)) return direkt;
+    for (let i = log.eintraege.length - 1; i >= 0; i--) {
+      const e = log.eintraege[i]!;
+      if (e.art === "werkzeug" && e.name === BILD_WERKZEUG && !e.fertig && !e.bild) return e.id;
+    }
+    return null;
+  };
+  return tool("bild", BILD_BESCHREIBUNG, { prompt: z.string().min(1).max(4000), name: z.string().optional() }, async (args, extra) => {
+    // Der Eintrag entsteht beim Streamen des tool_use und damit vor dem Aufruf; kurz warten, falls der Handler schneller ist
+    let id = finde(extra);
+    for (let i = 0; !id && i < 20; i++) { await new Promise((r) => setTimeout(r, 100)); id = finde(extra); }
+    const uuid = randomUUID();
+    const start = Date.now();
+    const stand = (schritt: BildSchritt, fehler: string | null = null, fertigId: string | null = null): BildStand =>
+      ({ schritt, start, dauer: schritt === "fertig" || schritt === "fehler" ? Date.now() - start : null, modell: BILD_MODELL, id: fertigId, name: bildName(args.name), fehler });
+    const setze = (b: BildStand) => { if (id) aus([log.aendern(id, { bild: b } as Partial<ChatEintrag>)]); };
+    setze(stand("start"));
+    const ab = new AbortController();
+    laufend.add(ab);
+    const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
+    const beiAbbruch = () => ab.abort();
+    if (signal?.aborted) ab.abort(); else signal?.addEventListener("abort", beiAbbruch, { once: true });
+    try {
+      const r = await erzeugeBild({
+        prompt: args.prompt, ziel: bildPfad(uuid), signal: ab.signal, codexBefehl: befehl,
+        onSchritt: (s, fehler) => s !== "start" && setze(stand(s, s === "fehler" ? fehler ?? "Fehler" : null, s === "fertig" ? uuid : null)),
+      });
+      if (r.ok) return { content: [{ type: "text" as const, text: `Bild ${uuid} erstellt und dem Nutzer angezeigt. Keine weitere Antwort nötig.` }] };
+      return { content: [{ type: "text" as const, text: `Bild konnte nicht erstellt werden: ${r.fehler}` }], isError: true };
+    } finally {
+      laufend.delete(ab);
+      signal?.removeEventListener("abort", beiAbbruch);
+    }
+  });
 }
 
 export function chatSitzung(o: ChatOptionen) {
@@ -419,6 +490,7 @@ export function chatSitzung(o: ChatOptionen) {
   const wartend = new Map<string, Wartend>();
   let beendet = false;
   let stderrEnde = "";
+  const bildLaeufe = new Set<AbortController>();
   // Laufende Nummer je Aufruf: nur der jüngste darf bei Scheitern zurücksetzen
   let modusNr = 0;
   let modellNr = 0;
@@ -460,6 +532,9 @@ export function chatSitzung(o: ChatOptionen) {
         aus([log.neu(e)]);
       }),
   };
+  optionen.mcpServers = { hq: createSdkMcpServer({ name: "hq", tools: [bildWerkzeug(log, (ops) => aus(ops), bildLaeufe, o.bildBefehl)] }) };
+  // Erlaubte Werkzeuge fragen canUseTool nicht: nur das Bildwerkzeug läuft ohne Rückfrage, alles andere bleibt wie es war
+  optionen.allowedTools = [BILD_WERKZEUG];
   if (o.claudePfad) optionen.pathToClaudeCodeExecutable = o.claudePfad;
   if (o.resume) optionen.resume = o.resume;
 
@@ -516,6 +591,7 @@ export function chatSitzung(o: ChatOptionen) {
         aus([log.aendern(w.eintragId, { antwort: "abgebrochen" } as Partial<ChatEintrag>)]);
         w.loese({ behavior: "deny", message: "Abgebrochen" });
       }
+      for (const b of [...bildLaeufe]) b.abort();
       try { await q.interrupt?.(); } catch {}
       if (log.zustand.arbeitet) aus([log.hinweis("Abgebrochen"), ...log.offeneSchliessen(), ...(eingereiht ? [] : [...log.eingereihtLoesen(), log.zustandSetzen({ arbeitet: false })])]);
     },
@@ -571,6 +647,7 @@ export function chatSitzung(o: ChatOptionen) {
       beendet = true;
       strom.schliesse();
       abbruch.abort();
+      for (const b of [...bildLaeufe]) b.abort();
       for (const w of wartend.values()) w.loese({ behavior: "deny", message: "Sitzung beendet" });
       wartend.clear();
       try { q.close?.(); } catch {}
