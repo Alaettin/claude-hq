@@ -13,7 +13,7 @@ const ausfuehren = promisify(execFile);
 export interface Projekt {
   name: string;
   pfad: string;
-  git: { zweig: string; geaendert: number; letzterCommit: string | null; letzterCommitZeit: number | null; voraus: number | null } | null;
+  git: { zweig: string; geaendert: number; letzterCommit: string | null; letzterCommitZeit: number | null; voraus: number | null; repo: string | null } | null;
   claudeMd: boolean;
   agentsMd: boolean;
   memory: { datei: string; beschreibung: string } | null;
@@ -38,11 +38,12 @@ async function git(pfad: string): Promise<Projekt["git"]> {
       return null;
     }
   };
-  const [zweig, status, log, voraus] = await Promise.all([
+  const [zweig, status, log, voraus, remote] = await Promise.all([
     lauf("rev-parse", "--abbrev-ref", "HEAD"),
     lauf("status", "--porcelain"),
     lauf("log", "-1", "--format=%s%x1f%ct"),
     lauf("rev-list", "--count", "@{u}..HEAD"),
+    lauf("remote", "get-url", "origin"),
   ]);
   const [betreff, zeit] = log ? log.split("\x1f") : [null, null];
   return {
@@ -51,7 +52,24 @@ async function git(pfad: string): Promise<Projekt["git"]> {
     letzterCommit: betreff,
     letzterCommitZeit: zeit ? Number(zeit) * 1000 : null,
     voraus: voraus === null ? null : Number(voraus),
+    repo: remote ? repoSeite(remote) : null,
   };
+}
+
+// Webseite zum Remote: SSH-Form (git@host:pfad) wird https, Zugangsdaten (Token in der URL) fallen weg, ".git" auch.
+export function repoSeite(remote: string): string | null {
+  const t = remote.trim();
+  const ssh = /^(?:ssh:\/\/)?[\w.-]+@([\w.-]+)(?::\d+)?[:/](.+)$/.exec(t);
+  let u: URL;
+  try {
+    u = new URL(ssh ? `https://${ssh[1]}/${ssh[2]}` : t);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const pfad = u.pathname.replace(/\.git$/, "").replace(/\/+$/, "");
+  if (!pfad || pfad === "/") return null;
+  return `${u.protocol}//${u.host}${pfad}`;
 }
 
 // Ordnet eine Memory-Datei (project_*.md) einem Ordner zu. Viele Dateien erwähnen fremde Ordner nebenbei,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Archive, ArchiveRestore, BookOpen, Brain, GitBranch, GitCommitHorizontal, Search, SquareTerminal, Sparkles, UploadCloud } from "lucide-react";
+import { Archive, ArchiveRestore, BookOpen, Brain, ExternalLink, GitBranch, GitCommitHorizontal, Search, SquareTerminal, Sparkles, UploadCloud } from "lucide-react";
 import { useStand, type Projekt } from "../daten.ts";
 import { gehe } from "../navigation.ts";
 import { Ansichtskopf, Chip, Leer } from "../design/bausteine.tsx";
@@ -124,6 +124,12 @@ function Karte({ p, jetzt, eintrag, archivGeladen }: { p: Projekt; jetzt: number
           <a href={`https://outline.adogan.de/search?query=${encodeURIComponent(p.akte)}`} target="_blank" rel="noreferrer"
             className="inline-flex h-6 items-center gap-1.5 rounded-full bg-reihe-1/10 px-2.5 text-[12px] font-medium text-[#8fdcef] hover:bg-reihe-1/20">
             <BookOpen size={12} aria-hidden />Akte {p.akte}
+          </a>
+        )}
+        {g?.repo && (
+          <a href={g.repo} target="_blank" rel="noreferrer" title={g.repo}
+            className="inline-flex h-6 items-center gap-1.5 rounded-full bg-white/5 px-2.5 text-[12px] font-medium text-text hover:bg-white/10">
+            <ExternalLink size={12} aria-hidden />{new URL(g.repo).host === "github.com" ? "GitHub" : new URL(g.repo).host}
           </a>
         )}
       </div>
