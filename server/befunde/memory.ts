@@ -1,8 +1,9 @@
 // Ordnung im Memory: Index, Frontmatter, Verknüpfungen, Dubletten, Alter.
+import fs from "node:fs/promises";
 import path from "node:path";
 import { leseFrontmatter } from "../frontmatter.ts";
 import { indexVerweise } from "../inventar.ts";
-import { ARCHIV_VERWEIS_ZIEL } from "../archiv-liste.ts";
+import { ARCHIV_VERWEIS_ZIEL, MEMORY_ARCHIV } from "../archiv-liste.ts";
 import type { Befund, Pruefung } from "./typen.ts";
 
 export const ALT_NACH_TAGEN = 120;
@@ -21,6 +22,14 @@ export function aehnlichkeit(a: string, b: string) {
   let schnitt = 0;
   for (const g of x) if (y.has(g)) schnitt++;
   return schnitt / (x.size + y.size - schnitt);
+}
+
+export const linkSchluessel = (s: string) => s.trim().replace(/\.md$/i, "").replace(/-/g, "_").toLowerCase();
+
+// [[Ziel]]-Verknüpfungen außerhalb von Code (Codeblöcke und `inline`)
+export function verknuepfungen(text: string): string[] {
+  const ohneCode = text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+  return [...ohneCode.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]);
 }
 
 export const pruefeMemory: Pruefung = async (k) => {
@@ -76,10 +85,18 @@ export const pruefeMemory: Pruefung = async (k) => {
   }
 
   // Verknüpfungen ins Leere sind erlaubt (sie markieren Lücken), deshalb nur als Hinweis.
+  // Ein Ziel gilt als geschrieben, wenn Frontmatter-Name oder Dateiname passt (auch im Memory-Archiv);
+  // "-" und "_" sowie Groß- und Kleinschreibung zählen nicht. [[…]] in Backticks ist Text, keine Verknüpfung.
+  const ziele = new Set([...slugs.keys(), ...dateien.map((d) => d.name)].map(linkSchluessel));
+  if (ordner) {
+    try {
+      for (const n of await fs.readdir(path.join(ordner, MEMORY_ARCHIV))) if (n.endsWith(".md")) ziele.add(linkSchluessel(n));
+    } catch {}
+  }
   const offen: string[] = [];
   for (const d of dateien) {
-    for (const m of frontmatter.get(d.pfad)!.koerper.matchAll(/\[\[([^\]]+)\]\]/g)) {
-      if (!slugs.has(m[1])) offen.push(`${d.name} → ${m[1]}`);
+    for (const ziel of verknuepfungen(frontmatter.get(d.pfad)!.koerper)) {
+      if (!ziele.has(linkSchluessel(ziel))) offen.push(`${d.name} → ${ziel}`);
     }
   }
   if (offen.length) {
