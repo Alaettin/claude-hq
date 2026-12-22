@@ -1,19 +1,14 @@
 import { useMemo, useState } from "react";
 import { Archive, ArchiveRestore, BookOpen, Brain, ExternalLink, GitBranch, GitCommitHorizontal, Search, SquareTerminal, Sparkles, UploadCloud } from "lucide-react";
-import { useStand, type Projekt } from "../daten.ts";
+import { useStand, type Projekt, type Stand } from "../daten.ts";
 import { gehe } from "../navigation.ts";
 import { Ansichtskopf, Chip, Leer } from "../design/bausteine.tsx";
 import { kurzpfad, vor } from "../format.ts";
 import { archivieren, useArchiv, wiederherstellen } from "../archivieren.tsx";
 import { terminalStarten } from "../Schnellstart.tsx";
+import { Seiten, useSeiten } from "../design/seiten.tsx";
 
-type Filter = "alle" | "offen" | "ohneRegeln" | "mitAkte";
-const FILTER: { id: Filter; wort: string; passt: (p: Projekt) => boolean }[] = [
-  { id: "alle", wort: "Alle", passt: () => true },
-  { id: "offen", wort: "Ungesicherte Änderungen", passt: (p) => !!p.git && (p.git.geaendert > 0 || (p.git.voraus ?? 0) > 0) },
-  { id: "ohneRegeln", wort: "Ohne CLAUDE.md", passt: (p) => !p.claudeMd && !p.agentsMd },
-  { id: "mitAkte", wort: "Mit Akte", passt: (p) => !!p.akte },
-];
+const ungesichert = (p: Projekt) => !!p.git && (p.git.geaendert > 0 || (p.git.voraus ?? 0) > 0);
 
 type Bereich = "aktiv" | "archiv";
 
@@ -21,34 +16,29 @@ export function Projekte() {
   const stand = useStand();
   const { daten: archiv } = useArchiv();
   const [bereich, setBereich] = useState<Bereich>("aktiv");
-  const [filter, setFilter] = useState<Filter>("alle");
   const [suche, setSuche] = useState("");
   const aktive = useMemo(() => stand.projekte.filter((p) => !p.archiviert), [stand.projekte]);
   const archivierte = useMemo(() => stand.projekte.filter((p) => p.archiviert), [stand.projekte]);
   const imBereich = bereich === "aktiv" ? aktive : archivierte;
   const liste = useMemo(() => {
     const q = suche.trim().toLowerCase();
-    const passt = FILTER.find((f) => f.id === filter)!.passt;
-    return imBereich.filter((p) => passt(p) && (!q || `${p.name} ${p.memory?.beschreibung ?? ""} ${p.akte ?? ""}`.toLowerCase().includes(q)));
-  }, [imBereich, filter, suche]);
-  const offen = aktive.filter(FILTER[1].passt).length;
+    return imBereich.filter((p) => !q || `${p.name} ${p.memory?.beschreibung ?? ""} ${p.akte ?? ""}`.toLowerCase().includes(q));
+  }, [imBereich, suche]);
+  const blatt = useSeiten(liste, 12, `${bereich}|${suche.trim().toLowerCase()}`);
+  const offen = aktive.filter(ungesichert).length;
+  const orteZahl = stand.pfade.projektwurzeln.length + stand.pfade.einzelprojekte.length;
+  const orte = orteZahl === 1 ? "einem Ort" : `${orteZahl} Orten`;
   const eintragFuer = (p: Projekt) => archiv?.eintraege.find((e) => e.art === "projekt" && e.name === p.name);
 
   return (
     <>
       <Ansichtskopf
         titel="Projekte"
-        unter={`${aktive.length} aktive Projektordner unter Arbeit/Claude und Codex, ${archivierte.length} archiviert. ${offen} aktive haben Änderungen, die noch nicht im Git gesichert sind.`}
+        unter={`${aktive.length} aktive Projektordner aus ${orte}, ${archivierte.length} archiviert. ${offen} aktive haben Änderungen, die noch nicht im Git gesichert sind.`}
       />
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Chip aktiv={bereich === "aktiv"} onClick={() => setBereich("aktiv")}>Aktiv<span className="zahl text-leise">{aktive.length}</span></Chip>
         <Chip aktiv={bereich === "archiv"} onClick={() => setBereich("archiv")}><Archive size={13} aria-hidden />Archiv<span className="zahl text-leise">{archivierte.length}</span></Chip>
-        <span className="mx-2 h-5 w-px bg-linie" aria-hidden />
-        {FILTER.map((f) => (
-          <Chip key={f.id} aktiv={filter === f.id} onClick={() => setFilter(f.id)}>
-            {f.wort}<span className="zahl text-leise">{imBereich.filter(f.passt).length}</span>
-          </Chip>
-        ))}
         <label className="ml-auto flex h-9 w-full items-center gap-2 rounded-full border border-linie bg-black/15 px-3.5 focus-within:border-glut/50 sm:w-72">
           <Search size={15} className="text-leise" aria-hidden />
           <input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Projekt suchen" aria-label="Projekte durchsuchen"
@@ -58,17 +48,18 @@ export function Projekte() {
       {liste.length === 0 ? (
         <div className="glas"><Leer>{bereich === "archiv" && archivierte.length === 0
           ? "Noch kein Projekt archiviert. Archivierte Projekte verschwinden aus der Liste und dem Schnellstart, ihr Ordner bleibt."
-          : "Kein Projekt passt zu dieser Auswahl."}</Leer></div>
+          : "Kein Projekt passt zur Suche."}</Leer></div>
       ) : (
         <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3 min-[2200px]:grid-cols-4">
-          {liste.map((p) => <Karte key={p.pfad} p={p} jetzt={stand.erstellt} eintrag={eintragFuer(p)} archivGeladen={!!archiv} />)}
+          {blatt.eintraege.map((p) => <Karte key={p.pfad} p={p} jetzt={stand.erstellt} eintrag={eintragFuer(p)} archivGeladen={!!archiv} pfade={stand.pfade} />)}
         </ul>
       )}
+      <Seiten s={blatt} label="Seiten der Projekte" className="mt-6" />
     </>
   );
 }
 
-function Karte({ p, jetzt, eintrag, archivGeladen }: { p: Projekt; jetzt: number; eintrag?: { id: string; name: string }; archivGeladen: boolean }) {
+function Karte({ p, jetzt, eintrag, archivGeladen, pfade }: { p: Projekt; jetzt: number; eintrag?: { id: string; name: string }; archivGeladen: boolean; pfade: Stand["pfade"] }) {
   const g = p.git;
   const zuletzt = g?.letzterCommitZeit ?? p.geaendert;
   const offen = !!g && g.geaendert > 0;
@@ -121,7 +112,7 @@ function Karte({ p, jetzt, eintrag, archivGeladen }: { p: Projekt; jetzt: number
           </button>
         )}
         {p.akte && (
-          <a href={`https://outline.adogan.de/search?query=${encodeURIComponent(p.akte)}`} target="_blank" rel="noreferrer"
+          <a href={`${pfade.outline}/search?query=${encodeURIComponent(p.akte)}`} target="_blank" rel="noreferrer"
             className="inline-flex h-6 items-center gap-1.5 rounded-full bg-reihe-1/10 px-2.5 text-[12px] font-medium text-[#8fdcef] hover:bg-reihe-1/20">
             <BookOpen size={12} aria-hidden />Akte {p.akte}
           </a>
@@ -141,7 +132,7 @@ function Karte({ p, jetzt, eintrag, archivGeladen }: { p: Projekt; jetzt: number
           ) : (
             <span className="inline-flex h-8 items-center gap-1.5 px-1 text-[13px] text-leise">
               <Archive size={14} aria-hidden />
-              {!archivGeladen ? "Prüfe das Archiv …" : p.pfad.split(/[\\/]/).includes("_Archiv") ? "Liegt in _Archiv" : "Archiviert"}
+              {!archivGeladen ? "Prüfe das Archiv …" : p.pfad.split(/[\\/]/).includes(pfade.archivOrdner) ? `Liegt in ${pfade.archivOrdner}` : "Archiviert"}
             </span>
           )
         ) : (

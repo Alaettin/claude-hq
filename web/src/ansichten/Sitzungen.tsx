@@ -6,6 +6,7 @@ import { Ansichtskopf, Chip, Knopf, Leer, Paneel, vorschau } from "../design/bau
 import { DetailBereich, zumDetail } from "../design/detail.tsx";
 import { Rangbalken } from "../design/diagramme.tsx";
 import { Pulspunkt, ZustandMarke } from "../design/zustand.tsx";
+import { Seiten, useSeiten } from "../design/seiten.tsx";
 import { dauer, groesse, kurz, transkriptOrdnerName, vor, werkzeugName, zahl, zeitpunkt } from "../format.ts";
 
 type Sortierung = "neu" | "tokens" | "lang";
@@ -26,6 +27,9 @@ export function Sitzungen() {
     };
     return l.toSorted((a, b) => schluessel[sortierung](b) - schluessel[sortierung](a));
   }, [stand.sitzungen, suche, sortierung]);
+  const blatt = useSeiten(liste, 20, `${suche.trim().toLowerCase()}|${sortierung}`);
+  // Wahl in der Zeitleiste: die Liste blättert zur Seite dieser Sitzung
+  const waehleAusZeitleiste = (id: string) => { setGewaehlt(id); blatt.zeige(liste.findIndex((s) => s.id === id)); };
 
   // Nur eine Sitzung gleichzeitig öffnen, sonst entstünden bei Doppelklick zwei Tabs
   const [startet, setStartet] = useState<string | null>(null);
@@ -81,7 +85,7 @@ export function Sitzungen() {
       )}
 
       <Paneel titel="Verlauf der letzten 30 Tage" id="zeitleiste" rechts="Jede Zeile eine Sitzung, von der ersten bis zur letzten Nachricht">
-        <Zeitleiste sitzungen={stand.sitzungen} jetzt={stand.erstellt} gewaehlt={gewaehlt} setGewaehlt={setGewaehlt} />
+        <Zeitleiste sitzungen={stand.sitzungen} jetzt={stand.erstellt} gewaehlt={gewaehlt} setGewaehlt={waehleAusZeitleiste} />
       </Paneel>
 
       <div className="mt-5 grid gap-5 handy:grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -103,7 +107,7 @@ export function Sitzungen() {
           </label>
           {liste.length === 0 ? <Leer>Keine Sitzung passt zu „{suche}“.</Leer> : (
             <ul className="space-y-1">
-              {liste.map((s) => {
+              {blatt.eintraege.map((s) => {
                 const an = s.id === gewaehlt;
                 const live = stand.live.find((l) => l.id === s.id);
                 return (
@@ -127,6 +131,7 @@ export function Sitzungen() {
               })}
             </ul>
           )}
+          <Seiten s={blatt} label="Seiten der Sitzungsliste" />
         </Paneel>
 
         <DetailBereich className="min-w-0 xl:sticky xl:top-20 xl:self-start">

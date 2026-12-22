@@ -5,6 +5,7 @@ import { useStand } from "../daten.ts";
 import { gehe } from "../navigation.ts";
 import { Ansichtskopf, Chip, Leer, Marke, Paneel } from "../design/bausteine.tsx";
 import { kurz, vor, zahl } from "../format.ts";
+import { Seiten, useSeiten } from "../design/seiten.tsx";
 import { FAMILIE, FAMILIEN, ModellMarke, Wahl, summe, type Familie } from "../team/modelle.tsx";
 
 // Kleine Anteile nicht auf 0 runden: der Kopf liest fast alles aus dem Zwischenspeicher
@@ -17,6 +18,7 @@ export function Team() {
   const gesamt = t.kopfTokens + t.teamTokens || 1;
   const teamAnteil = t.teamTokens / gesamt;
   const laeufe = rolleFilter ? t.laeufe.filter((l) => l.rolle === rolleFilter) : t.laeufe;
+  const blatt = useSeiten(laeufe, 20, rolleFilter ?? "");
   const nutzung = new Map(t.jeRolle.map((r) => [r.rolle, r]));
   const familienGesamt = t.jeFamilie.reduce((a, f) => a + summe(f.tokens), 0) || 1;
   const global = t.rollen.filter((r) => r.quelle === "global");
@@ -147,7 +149,7 @@ export function Team() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-linie">
-                {laeufe.slice(0, 60).map((l) => (
+                {blatt.eintraege.map((l) => (
                   <tr key={l.id}>
                     <td className="py-2.5 pr-4 whitespace-nowrap text-leise">{l.beginn ? vor(l.beginn, stand.erstellt) : "?"}</td>
                     <td className="py-2.5 pr-4 whitespace-nowrap text-text">{l.rolle}</td>
@@ -161,6 +163,7 @@ export function Team() {
             </table>
           </div>
         )}
+        <Seiten s={blatt} label="Seiten der Delegationen" />
         <a href="#/optimieren" className="mt-4 inline-flex items-center gap-1 text-[13px] text-leise hover:text-text">Befunde zum Team in Optimieren<ArrowUpRight size={14} aria-hidden /></a>
       </Paneel>
     </>
