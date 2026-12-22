@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Editor, { DiffEditor } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
 import {
   Archive, BookMarked, Library, ChevronRight, Eye, FileClock, FilePen, GitCompare, Lock, Plug, Save, Search, Undo2, Zap, CircleAlert,
 } from "lucide-react";
 import { archivieren } from "../archivieren.tsx";
 import type { ArchivArt } from "../archiv-typen.ts";
+import { Prosa } from "../design/prosa.tsx";
 import "../design/monaco.ts";
 import { OPTIONEN } from "../design/monaco.ts";
 import { api, standNeuLaden, useStand, type Datei } from "../daten.ts";
@@ -409,25 +408,14 @@ function NurLesen({ mcp }: { mcp: { name: string; art: string; ziel: string }[] 
 
 // Frontmatter als kleine Tabelle über dem Text, [[Verweise]] hervorgehoben, lokale .md-Links springen in die Zentrale.
 function Markdown({ text }: { text: string }) {
-  const { kopf, html } = useMemo(() => {
+  const { kopf, koerper } = useMemo(() => {
     const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
     const kopf = m ? m[1].split(/\r?\n/).filter((z) => /^\s*[\w.-]+:/.test(z)).map((z) => {
       const i = z.indexOf(":");
       return [z.slice(0, i).trim(), z.slice(i + 1).trim().replace(/^["']|["']$/g, "")] as const;
     }) : [];
-    const koerper = (m ? text.slice(m[0].length) : text).replace(/\[\[([^\]\n]+)\]\]/g, '<span class="verweis">$1</span>');
-    return { kopf, html: DOMPurify.sanitize(marked.parse(koerper, { async: false, gfm: true }) as string) };
+    return { kopf, koerper: m ? text.slice(m[0].length) : text };
   }, [text]);
-
-  const klick = (e: MouseEvent) => {
-    const a = (e.target as HTMLElement).closest("a");
-    const href = a?.getAttribute("href");
-    if (!href) return;
-    if (/^[\w-]+\.md$/.test(href)) { e.preventDefault(); gehe("dateien", { pfad: `memory:${href}` }); return; }
-    if (!/^https?:/.test(href)) { e.preventDefault(); return; }
-    a!.setAttribute("target", "_blank");
-    a!.setAttribute("rel", "noreferrer");
-  };
 
   return (
     <div className="h-full overflow-y-auto px-8 py-6">
@@ -438,7 +426,7 @@ function Markdown({ text }: { text: string }) {
           ))}
         </dl>
       )}
-      <div className="prosa" onClick={klick} dangerouslySetInnerHTML={{ __html: html }} />
+      <Prosa text={koerper} memoryLinks />
     </div>
   );
 }

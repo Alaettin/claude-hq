@@ -1,12 +1,14 @@
 // Skill-Bibliothek: Zustand mehrerer Skills in einem Schreibvorgang setzen (skillOverrides in ~/.claude/settings.json).
 // "on" entfernt den Eintrag, die anderen Zustände schreiben ihn. Mechanik wie im Archiv: nur die Textstellen ändern,
 // Sicherung und Hash-Vergleich über schreibe(), Prüfung "geparst gleich bis auf dieses Feld", gemeinsame Schreibsperre.
+import fs from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { wurzeln } from "./pfade.ts";
 import { Konflikt, hashVon, schreibe } from "./dateien.ts";
-import { PfadFehler } from "./sicherheit.ts";
+import { PfadFehler, VERBOTEN, innerhalb } from "./sicherheit.ts";
+import { leseFrontmatter } from "./frontmatter.ts";
 import { skillOverrides, skillZustand, skills } from "./inventar.ts";
 import { ArchivFehler, exklusiv, keinSymlink, liesOderNull, mitWiederholung } from "./archiv.ts";
 import { SpannenFehler, planePfadSetzen, wendeAn } from "./json-spanne.ts";
@@ -77,6 +79,94 @@ export async function setzeSkillZustand(namen: unknown, zustand: unknown): Promi
   });
 }
 
+// ---------- Inhalt eines Skills (nur lesen) ----------
+
+export interface SkillDateiEintrag { rel: string; groesse: number }
+export interface SkillInhalt {
+  name: string;
+  pfad: string;
+  ordner: string;
+  eigene: boolean;
+  // Alle Felder des Frontmatters in Dateireihenfolge, verschachtelte als "eltern.kind"
+  felder: [string, string][];
+  // SKILL.md ohne Frontmatter
+  text: string;
+  dateien: SkillDateiEintrag[];
+  // true: der Ordner hat mehr Dateien, als gelistet werden
+  abgeschnitten: boolean;
+}
+export interface SkillDatei { rel: string; groesse: number; text: string | null; grund: "binaer" | "zu-gross" | null }
+
+export const SKILL_DATEIEN_MAX = 300;
+export const SKILL_DATEI_MAX = 200_000;
+const ORDNER_AUS = new Set(["node_modules", ".git", "__pycache__", ".venv", "venv"]);
+const TIEFE_MAX = 6;
+
+// Nur Skills, die das Inventar kennt: der Pfad aus der Anfrage wird nie selbst als Dateipfad benutzt
+async function findeSkill(pfad: unknown) {
+  if (typeof pfad !== "string" || !pfad || pfad.includes("\0")) throw new ArchivFehler(400, "Pfad fehlt");
+  const ziel = path.resolve(pfad).toLowerCase();
+  const d = (await skills(wurzeln())).find((x) => path.resolve(x.pfad).toLowerCase() === ziel);
+  if (!d) throw new ArchivFehler(404, "Diesen Skill kennt HQ nicht");
+  return d;
+}
+
+async function listeDateien(ordner: string): Promise<{ dateien: SkillDateiEintrag[]; abgeschnitten: boolean }> {
+  const dateien: SkillDateiEintrag[] = [];
+  let abgeschnitten = false;
+  const laufe = async (rel: string, tiefe: number) => {
+    let eintraege: import("node:fs").Dirent[] = [];
+    try { eintraege = await fs.readdir(path.join(ordner, rel), { withFileTypes: true }); } catch { return; }
+    eintraege.sort((a, b) => Number(a.isDirectory()) - Number(b.isDirectory()) || a.name.localeCompare(b.name, "de"));
+    for (const e of eintraege) {
+      if (abgeschnitten) return;
+      // Verknüpfungen führen aus dem Ordner heraus und bleiben außen vor
+      if (e.isSymbolicLink() || VERBOTEN.some((r) => r.test(e.name))) continue;
+      const kind = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!ORDNER_AUS.has(e.name) && tiefe < TIEFE_MAX) await laufe(kind, tiefe + 1);
+      } else if (e.isFile()) {
+        if (dateien.length >= SKILL_DATEIEN_MAX) { abgeschnitten = true; return; }
+        const st = await fs.stat(path.join(ordner, kind)).catch(() => null);
+        if (st) dateien.push({ rel: kind, groesse: st.size });
+      }
+    }
+  };
+  await laufe("", 0);
+  return { dateien, abgeschnitten };
+}
+
+export async function skillInhalt(pfad: unknown): Promise<SkillInhalt> {
+  const d = await findeSkill(pfad);
+  const ordner = path.dirname(d.pfad);
+  const roh = await liesOderNull(d.pfad);
+  if (roh === null) throw new ArchivFehler(404, "SKILL.md nicht gefunden");
+  const fm = leseFrontmatter(roh);
+  return {
+    name: d.projekt ?? path.basename(ordner), pfad: d.pfad, ordner, eigene: !d.nurLesen,
+    felder: Object.entries(fm.felder), text: fm.koerper, ...(await listeDateien(ordner)),
+  };
+}
+
+export async function skillDatei(pfad: unknown, rel: unknown): Promise<SkillDatei> {
+  const d = await findeSkill(pfad);
+  if (typeof rel !== "string" || !rel || rel.includes("\0") || path.isAbsolute(rel)) throw new ArchivFehler(400, "Dateiname fehlt oder ist kein relativer Pfad");
+  const ordner = path.dirname(d.pfad);
+  const ziel = path.resolve(ordner, rel);
+  let echt: string, ordnerEcht: string;
+  try { [echt, ordnerEcht] = await Promise.all([fs.realpath(ziel), fs.realpath(ordner)]); } catch { throw new ArchivFehler(404, "Datei nicht gefunden"); }
+  // Geprüft wird der echte Pfad: ".." und Verknüpfungen nach außen fallen hier beide heraus
+  if (echt === ordnerEcht || !innerhalb(echt, ordnerEcht)) throw new PfadFehler(403, "Die Datei liegt außerhalb des Skill-Ordners");
+  if (path.relative(ordnerEcht, echt).split(path.sep).some((teil) => VERBOTEN.some((r) => r.test(teil)))) throw new PfadFehler(403, "Diese Datei ist gesperrt");
+  const st = await fs.stat(echt).catch(() => null);
+  if (!st?.isFile()) throw new ArchivFehler(404, "Datei nicht gefunden");
+  const kurz = path.relative(ordnerEcht, echt).split(path.sep).join("/");
+  if (st.size > SKILL_DATEI_MAX) return { rel: kurz, groesse: st.size, text: null, grund: "zu-gross" };
+  const puffer = await fs.readFile(echt);
+  if (puffer.subarray(0, 8000).includes(0)) return { rel: kurz, groesse: st.size, text: null, grund: "binaer" };
+  return { rel: kurz, groesse: st.size, text: puffer.toString("utf8").replace(/^\uFEFF/, ""), grund: null };
+}
+
 export async function skillRouten(app: FastifyInstance, o: { nachAenderung?: () => void } = {}) {
   const fehler = (reply: FastifyReply, e: unknown) => {
     if (e instanceof ArchivFehler) return reply.code(e.status).send({ ...e.extra, fehler: e.message });
@@ -84,6 +174,15 @@ export async function skillRouten(app: FastifyInstance, o: { nachAenderung?: () 
     if (e instanceof PfadFehler) return reply.code(e.status).send({ fehler: e.message });
     return reply.code(500).send({ fehler: (e as Error)?.message ?? "Unbekannter Fehler" });
   };
+  app.get("/api/skills/inhalt", async (req, reply) => {
+    try { return await skillInhalt((req.query as { pfad?: unknown }).pfad); } catch (e) { return fehler(reply, e); }
+  });
+  app.get("/api/skills/datei", async (req, reply) => {
+    try {
+      const q = req.query as { pfad?: unknown; datei?: unknown };
+      return await skillDatei(q.pfad, q.datei);
+    } catch (e) { return fehler(reply, e); }
+  });
   app.post("/api/skills/zustand", async (req, reply) => {
     try {
       const b = (req.body ?? {}) as { namen?: unknown; zustand?: unknown };
