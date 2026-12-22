@@ -2,13 +2,13 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react";
 import { Info } from "lucide-react";
 
-export function Paneel({ titel, rechts, children, className = "", innen = "p-5", id }: {
+export function Paneel({ titel, rechts, children, className = "", innen = "p-5 handy:p-4", id }: {
   titel?: ReactNode; rechts?: ReactNode; children: ReactNode; className?: string; innen?: string; id?: string;
 }) {
   return (
     <section className={`glas flex min-w-0 flex-col ${className}`} aria-labelledby={titel && id ? id : undefined}>
       {(titel || rechts) && (
-        <header className="flex items-center justify-between gap-4 px-5 pt-4">
+        <header className="flex items-center justify-between gap-4 px-5 pt-4 handy:flex-wrap handy:gap-x-4 handy:gap-y-1 handy:px-4">
           {titel && <h2 id={id} className="text-[15px] font-semibold text-text">{titel}</h2>}
           {rechts && <div className="flex items-center gap-2 text-[13px] text-leise">{rechts}</div>}
         </header>
@@ -22,10 +22,10 @@ export function Ansichtskopf({ titel, unter, rechts }: { titel: string; unter?: 
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="font-titel text-[30px] leading-tight font-medium tracking-[-0.01em] text-text">{titel}</h1>
-        {unter && <p className="mt-1.5 max-w-[80ch] text-[15px] text-leise">{unter}</p>}
+        <h1 className="font-titel text-[30px] handy:text-[22px] leading-tight font-medium tracking-[-0.01em] text-text">{titel}</h1>
+        {unter && <p className="mt-1.5 max-w-[80ch] text-[15px] handy:text-[14px] text-leise">{unter}</p>}
       </div>
-      {rechts && <div className="flex items-center gap-2">{rechts}</div>}
+      {rechts && <div className="flex items-center gap-2 handy:flex-wrap">{rechts}</div>}
     </div>
   );
 }
@@ -42,7 +42,7 @@ export function Knopf({ art = "rand", klein, className = "", ...rest }: Componen
     <button
       type="button"
       className={`inline-flex items-center justify-center gap-2 rounded-full whitespace-nowrap transition-[filter,background-color,border-color,color] disabled:cursor-not-allowed disabled:opacity-45 ${
-        klein ? "h-8 px-3 text-[13px]" : "h-10 px-4 text-[14px]"
+        klein ? "h-8 px-3 text-[13px] handy:h-10" : "h-10 px-4 text-[14px] handy:h-11"
       } ${KNOPF[art]} ${className}`}
       {...rest}
     />
@@ -54,7 +54,7 @@ export function Chip({ aktiv, children, ...rest }: ComponentProps<"button"> & { 
     <button
       type="button"
       aria-pressed={aktiv}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors ${
+      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors handy:h-10 ${
         aktiv ? "border-glut/50 bg-glut/10 text-text" : "border-linie text-leise hover:border-linie-stark hover:text-text"
       }`}
       {...rest}
@@ -90,7 +90,7 @@ export function Meldungen() {
     return () => { window.removeEventListener("hq-meldung", zeige); clearTimeout(t); };
   }, []);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center in-data-[leiste]:bottom-28" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[70] flex justify-center in-data-[leiste]:bottom-28 handy:bottom-[calc(var(--leiste)+1rem)] handy:px-4" role="status" aria-live="polite">
       <AnimatePresence>
         {text && (
           <motion.div

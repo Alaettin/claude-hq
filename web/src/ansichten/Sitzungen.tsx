@@ -3,6 +3,7 @@ import { History, MessageSquareText, Play, Search, SquareTerminal } from "lucide
 import { summe, useStand, type Sitzung } from "../daten.ts";
 import { sitzungOeffnen } from "../Schnellstart.tsx";
 import { Ansichtskopf, Chip, Knopf, Leer, Paneel, vorschau } from "../design/bausteine.tsx";
+import { DetailBereich, zumDetail } from "../design/detail.tsx";
 import { Rangbalken } from "../design/diagramme.tsx";
 import { Pulspunkt, ZustandMarke } from "../design/zustand.tsx";
 import { dauer, groesse, kurz, vor, werkzeugName, zahl, zeitpunkt } from "../format.ts";
@@ -86,7 +87,7 @@ export function Sitzungen() {
         <Zeitleiste sitzungen={stand.sitzungen} jetzt={stand.erstellt} gewaehlt={gewaehlt} setGewaehlt={setGewaehlt} />
       </Paneel>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="mt-5 grid gap-5 handy:grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_400px]">
         <Paneel
           titel="Alle Sitzungen"
           id="alle"
@@ -110,7 +111,7 @@ export function Sitzungen() {
                 const live = stand.live.find((l) => l.id === s.id);
                 return (
                   <li key={s.id}>
-                    <button type="button" onClick={() => setGewaehlt(s.id)} aria-pressed={an}
+                    <button type="button" onClick={() => { setGewaehlt(s.id); zumDetail(); }} aria-pressed={an}
                       className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-[12px] border px-4 py-3 text-left transition-colors md:grid-cols-[minmax(0,1fr)_6rem_6rem_7.5rem] ${
                         an ? "border-glut/40 bg-glut/[0.06]" : "border-transparent hover:bg-white/[0.03]"}`}>
                       <span className="min-w-0">
@@ -131,9 +132,9 @@ export function Sitzungen() {
           )}
         </Paneel>
 
-        <div className="min-w-0 xl:sticky xl:top-20 xl:self-start">
+        <DetailBereich className="min-w-0 xl:sticky xl:top-20 xl:self-start">
           {auswahl ? <Detail s={auswahl} startet={startet === auswahl.id} oeffne={() => void oeffne(auswahl.id, auswahl)} /> : <Paneel><Leer>Wähle links eine Sitzung.</Leer></Paneel>}
-        </div>
+        </DetailBereich>
       </div>
     </>
   );

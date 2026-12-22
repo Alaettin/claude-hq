@@ -80,7 +80,7 @@ function Karte({ p, jetzt, eintrag, archivGeladen }: { p: Projekt; jetzt: number
     setLaeuft(false);
   };
   return (
-    <li className={`glas group flex flex-col rounded-[18px]! p-5 transition-colors hover:border-linie-stark ${p.archiviert ? "opacity-70 hover:opacity-100 focus-within:opacity-100" : ""}`}>
+    <li className={`glas group flex min-w-0 flex-col rounded-[18px]! p-5 transition-colors hover:border-linie-stark ${p.archiviert ? "opacity-70 hover:opacity-100 focus-within:opacity-100" : ""}`}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[16px] font-semibold text-text">{p.name}</h2>
@@ -167,7 +167,7 @@ function Kennung({ an, wort }: { an: boolean; wort: string }) {
 function Aktion({ Icon, wort, haupt, aussen, onClick, disabled }: { Icon: typeof Sparkles; wort: string; haupt?: boolean; aussen?: boolean; onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors disabled:opacity-50 ${aussen ? "ml-auto" : ""} ${haupt ? "bg-glut/10 text-glut hover:bg-glut/20" : "text-leise hover:bg-white/5 hover:text-text"}`}>
+      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors handy:h-10 disabled:opacity-50 ${aussen ? "ml-auto" : ""} ${haupt ? "bg-glut/10 text-glut hover:bg-glut/20" : "text-leise hover:bg-white/5 hover:text-text"}`}>
       <Icon size={14} aria-hidden />{wort}
     </button>
   );

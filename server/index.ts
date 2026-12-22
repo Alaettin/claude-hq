@@ -8,7 +8,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { wurzeln } from "./pfade.ts";
-import { COOKIE, PfadFehler, bleibendesToken, cookieSetzen, erlaubteHosts, hostErlaubt, leseCookie, neuesToken, originErlaubt, tokenStimmt } from "./sicherheit.ts";
+import { COOKIE, PfadFehler, bleibendesToken, cookieSetzen, erlaubteHosts, hostErlaubt, istFern, leseCookie, neuesToken, originErlaubt, tokenStimmt } from "./sicherheit.ts";
 import { Konflikt, lese, schreibe, sicherungLesen, verlauf, wiederherstellen } from "./dateien.ts";
 import { kopfDerSitzung, laeufeDerSitzung } from "./team.ts";
 import { gesamtstand, type Gesamtstand } from "./stand.ts";
@@ -17,11 +17,14 @@ import { terminalRouten } from "./terminal.ts";
 import type { ChatErsatz } from "./terminal.ts";
 import { diensteRouten, type DiensteErsatz } from "./dienste.ts";
 import { archivRouten } from "./archiv.ts";
-import { einstellungenRouten } from "./einstellungen.ts";
+import { einstellungenRouten, leseFernHost } from "./einstellungen.ts";
 import { skillRouten } from "./skills.ts";
 import { UUID, bilderOrdner, bildPfad } from "./bild.ts";
 import { bildName } from "./chat.ts";
 import { typAusBytes } from "../web/src/terminal/chat-typen.ts";
+
+/** Genau diese Dateien sind ohne Anmeldung lesbar */
+const OHNE_SCHLUESSEL = new Set(["/manifest.webmanifest", "/symbol-192.png", "/symbol-512.png"]);
 
 export interface Optionen { port?: number; token?: string; devPorts?: number[]; leise?: boolean; vorwaermen?: boolean; chat?: ChatErsatz; dienste?: DiensteErsatz }
 
@@ -29,21 +32,27 @@ export async function baueServer(opt: Optionen = {}) {
   const port = opt.port ?? 3250;
   const token = opt.token ?? neuesToken();
   const erlaubt = erlaubteHosts([port, ...(opt.devPorts ?? [5250])]);
+  const fern = await leseFernHost();
   const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 });
   // Bilder im Chat gehen als base64 durch den WebSocket: 10 Bilder je höchstens 5 MiB sind zusammen rund 70 MB base64, dazu Luft für den Text: 80 MiB (ws-Standard wären 100 MiB)
   await app.register(fastifyWebsocket, { options: { maxPayload: 80 * 1024 * 1024 } });
 
   // 1. Host gegen DNS-Rebinding, 2. Origin bei Schreibzugriffen und WebSocket, 3. Token
   app.addHook("onRequest", async (req, reply) => {
-    if (!hostErlaubt(req.headers.host, erlaubt)) return reply.code(403).send({ fehler: "Fremder Host" });
+    const vonFern = istFern(req.headers.host, fern);
+    if (!vonFern && !hostErlaubt(req.headers.host, erlaubt)) return reply.code(403).send({ fehler: "Fremder Host" });
     const schreibend = req.method !== "GET" && req.method !== "HEAD";
     const ws = req.headers.upgrade?.toLowerCase() === "websocket";
-    if ((schreibend || ws) && !originErlaubt(req.headers.origin, erlaubt)) return reply.code(403).send({ fehler: "Fremde Herkunft" });
+    // Über den Fernzugriff zählt nur die eigene https-Adresse, lokal nur die lokalen
+    const herkunftOk = vonFern ? !req.headers.origin || req.headers.origin === `https://${fern}` : originErlaubt(req.headers.origin, erlaubt);
+    if ((schreibend || ws) && !herkunftOk) return reply.code(403).send({ fehler: "Fremde Herkunft" });
     if (req.url.startsWith("/api/anmelden")) return;
+    // Symbole und Manifest holt der Browser beim Ablegen auf dem Startbildschirm ohne Cookie; sie verraten nichts
+    if (req.method === "GET" && OHNE_SCHLUESSEL.has(req.url)) return;
     if (!tokenStimmt(token, leseCookie(req.headers.cookie))) {
       if (req.url.startsWith("/api/")) return reply.code(401).send({ fehler: "Nicht angemeldet. Öffne Claude HQ über start.bat." });
       return reply.code(401).type("text/html; charset=utf-8").send(
-        `<!doctype html><meta charset="utf-8"><title>Claude HQ</title><body style="background:#0a0f1e;color:#e6ecff;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div><h1 style="font-weight:500">Claude HQ ist gesperrt</h1><p style="color:#8a96b8">Öffne Claude HQ über <b>start.bat</b>, der Link dort enthält den Zugangsschlüssel.</p></div>`,
+        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Claude HQ</title><body style="background:#0a0f1e;color:#e6ecff;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0"><div style="padding:24px"><h1 style="font-weight:500">Claude HQ ist gesperrt</h1><p style="color:#8a96b8">${vonFern ? "Die Anmeldung auf diesem Gerät fehlt oder ist abgelaufen. Du brauchst einen neuen Anmeldelink vom PC." : "Öffne Claude HQ über <b>start.bat</b>, der Link dort enthält den Zugangsschlüssel."}</p></div>`,
       );
     }
   });
@@ -51,7 +60,7 @@ export async function baueServer(opt: Optionen = {}) {
   app.get("/api/anmelden", async (req, reply) => {
     const t = (req.query as { t?: string }).t;
     if (!tokenStimmt(token, t)) return reply.code(401).send({ fehler: "Falscher Schlüssel" });
-    reply.header("set-cookie", cookieSetzen(token)).header("cache-control", "no-store");
+    reply.header("set-cookie", cookieSetzen(token, istFern(req.headers.host, fern))).header("cache-control", "no-store");
     return reply.redirect("/");
   });
 

@@ -244,7 +244,7 @@ function Startkontextbereich({ k, eintraege, fehler }: { k: Startkontext | null;
 
   return (
     <Paneel titel="Startkontext" id="startkontext-titel" rechts="Was Claude bei jedem Start liest">
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 handy:grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <div className="min-w-0">
           <div className="text-[13px] text-leise">Beim Start einer Sitzung geladen</div>
           <div className="mt-1 flex items-baseline gap-2">
@@ -343,7 +343,7 @@ function DateiPosten({ titel, farbe, tokens, text, posten }: {
 function MiniKnopf({ children, label, onClick, disabled }: { children: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label}
-      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-linie px-2.5 text-[12px] whitespace-nowrap text-leise transition-colors hover:border-linie-stark hover:text-text disabled:opacity-50">
+      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-linie px-2.5 text-[12px] handy:h-10 handy:px-3 whitespace-nowrap text-leise transition-colors hover:border-linie-stark hover:text-text disabled:opacity-50">
       {children}
     </button>
   );

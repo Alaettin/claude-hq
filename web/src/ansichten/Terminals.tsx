@@ -4,10 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, MessageSquareText, PanelRightClose, Plus, Sparkles, Users, X } from "lucide-react";
 import { api, useStand } from "../daten.ts";
 import { Knopf, vorschau } from "../design/bausteine.tsx";
+import { useHandy } from "../handy.ts";
+import { Blatt } from "../design/blatt.tsx";
 import { useOrt } from "../navigation.ts";
 import { schnellstartOeffnen, terminalStarten } from "../Schnellstart.tsx";
 import { TeamLeiste } from "../team/TeamLeiste.tsx";
 import { Bereich } from "../terminal/Bereich.tsx";
+import { HandyKopf } from "../terminal/HandyKopf.tsx";
 import * as entwurf from "../terminal/entwurf.ts";
 import {
   abgleichen, aktiverTab, entfernen, laden as layoutLaden, richtungWechseln, seiteAktivieren, speichern as layoutSpeichern,
@@ -44,6 +47,9 @@ export function Terminals() {
   const [layout, setLayout] = useState<Layout>(layoutLaden);
   const [fokus, setFokus] = useState(0);
   const [teamOffen, setTeamOffen] = useState(() => localStorage.getItem(TEAM_SCHLUESSEL) !== "0");
+  const handy = useHandy();
+  // Am Handy ist das Team ein Blatt über dem Chat und beim Öffnen immer zu
+  const [teamBlatt, setTeamBlatt] = useState(false);
   const [frage, setFrage] = useState<string | null>(null);
   const [hilfe, setHilfe] = useState(false);
   const behaelter = useRef<HTMLDivElement>(null);
@@ -165,7 +171,9 @@ export function Terminals() {
   }, [schliessen, hilfe]);
 
   const quer = layout.richtung === "quer";
-  const seiten: Seite[] = layout.geteilt ? [0, 1] : [0];
+  // Am Handy steht immer nur ein Bereich da, seine Liste zeigt die Tabs beider Bereiche
+  const geteilt = layout.geteilt && !handy;
+  const seiten: Seite[] = handy ? [layout.aktiv] : geteilt ? [0, 1] : [0];
   const tabsVon = (s: Seite) => layout.bereiche[s].map((id) => liste.find((t) => t.id === id)).filter((t): t is TerminalInfo => !!t);
   const aktivInfo = liste.find((t) => t.id === aktiverTab(layout)) ?? null;
   const team = !!aktivInfo && istClaude(aktivInfo.art);
@@ -188,15 +196,15 @@ export function Terminals() {
   return (
     <>
       {/* Schmale Titelzeile: Die Höhe gehört dem Verlauf. Kopfzeile 3rem + Polster 2 x 0,75rem + diese Zeile 1,875rem */}
-      <h1 className="mb-1.5 flex h-6 items-center font-titel text-[14px] font-medium text-leise" title="Alles läuft im HQ-Server weiter, auch wenn du die Seite neu lädst">Terminals</h1>
-      <div className="flex h-[calc(100dvh-6.375rem)] min-h-[480px] gap-3">
-        <section className="glas relative flex min-w-0 flex-1 flex-col overflow-hidden" aria-label="Terminal">
+      <h1 className="mb-1.5 flex h-6 items-center handy:sr-only font-titel text-[14px] font-medium text-leise" title="Alles läuft im HQ-Server weiter, auch wenn du die Seite neu lädst">Terminals</h1>
+      <div className="flex h-[calc(100dvh-6.375rem)] min-h-[480px] gap-3 handy:h-[calc(var(--hoehe,100dvh)-var(--leiste))] handy:min-h-0">
+        <section className="glas relative flex min-w-0 flex-1 flex-col overflow-hidden handy:rounded-none! handy:border-0! handy:shadow-none!" aria-label="Terminal">
           {geladen && liste.length === 0 ? (
             <div className="grid min-h-0 flex-1 place-items-center bg-[#080d1a] px-6">
               <div className="max-w-[460px] text-center">
                 <Sparkles size={28} className="mx-auto text-glut" aria-hidden />
                 <h2 className="mt-4 font-titel text-[20px] text-text">Noch kein Terminal offen</h2>
-                <p className="mt-2 text-[14px] text-leise">Starte einen Claude-Chat, mit oder ohne Projekt. Claude im Terminal und PowerShell gibt es im Schnellstart, mit Strg+K von überall im HQ.</p>
+                <p className="mt-2 text-[14px] text-leise">Starte einen Claude-Chat, mit oder ohne Projekt.{!handy && " Claude im Terminal und PowerShell gibt es im Schnellstart, mit Strg+K von überall im HQ."}</p>
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
                   <Knopf art="haupt" onClick={() => void neuIn(layout.aktiv)}><Plus size={16} aria-hidden />Neuer Chat</Knopf>
                   <Knopf onClick={schnellstartOeffnen}>In einem Projekt starten</Knopf>
@@ -225,9 +233,11 @@ export function Terminals() {
                       onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={ziehen} onKeyDown={teilerTaste}
                       className={`shrink-0 touch-none bg-linie transition-colors hover:bg-glut/50 focus-visible:bg-glut ${quer ? "w-1.5 cursor-col-resize" : "h-1.5 cursor-row-resize"}`} />
                   )}
-                  <div className="flex min-h-0 min-w-0" style={{ flex: layout.geteilt ? (s === 0 ? `0 0 calc(${layout.teiler}% - 3px)` : "1 1 0") : "1 1 0" }}>
+                  <div className="flex min-h-0 min-w-0" style={{ flex: geteilt ? (s === 0 ? `0 0 calc(${layout.teiler}% - 3px)` : "1 1 0") : "1 1 0" }}>
                     <Bereich
-                      tabs={tabsVon(s)} aktivId={layout.aktivTab[s]} istAktiv={layout.aktiv === s} geteilt={layout.geteilt} fokus={fokus}
+                      kopf={handy ? <HandyKopf tabs={liste} aktiv={aktivInfo} onSchliessen={schliessen} onNeu={() => void neuIn(s)} onMehr={schnellstartOeffnen}
+                        onWaehlen={(id) => setLayout((x) => tabAktivieren(x, id))} onTeam={team ? () => setTeamBlatt(true) : undefined} /> : undefined}
+                      tabs={tabsVon(s)} aktivId={layout.aktivTab[s]} istAktiv={layout.aktiv === s} geteilt={geteilt} fokus={fokus}
                       onWaehlen={(id) => { setLayout((x) => tabAktivieren(x, id)); setFokus((f) => f + 1); }}
                       onSchliessen={schliessen} onUmbenennen={umbenennen}
                       onVerschieben={(id) => setLayout((x) => verschieben(x, id, s === 0 ? 1 : 0))}
@@ -242,7 +252,7 @@ export function Terminals() {
             </div>
           )}
 
-          <footer className="relative flex items-center gap-4 border-t border-linie bg-[#0b1122] px-4 py-1.5 text-[12px] text-leise">
+          <footer className="relative flex items-center gap-4 handy:hidden border-t border-linie bg-[#0b1122] px-4 py-1.5 text-[12px] text-leise">
             <span><kbd className="text-text">Strg+T</kbd> neuer Chat</span>
             <span><kbd className="text-text">Strg+K</kbd> Schnellstart</span>
             <span className="hidden md:inline"><kbd className="text-text">Strg+\</kbd> teilen</span>
@@ -269,7 +279,7 @@ export function Terminals() {
           </footer>
         </section>
 
-        {team && aktivInfo && (teamOffen ? (
+        {team && aktivInfo && !handy && (teamOffen ? (
           <aside className="glas flex w-[300px] shrink-0 flex-col overflow-hidden min-[1900px]:w-[380px] min-[2600px]:w-[460px]" aria-labelledby="team-titel">
             <header className="flex items-center justify-between gap-3 border-b border-linie px-4 py-3">
               <h2 id="team-titel" className="text-[15px] font-semibold text-text">Team</h2>
@@ -288,6 +298,12 @@ export function Terminals() {
           </button>
         ))}
       </div>
+
+      {handy && teamBlatt && team && aktivInfo && (
+        <Blatt titel="Team" onZu={() => setTeamBlatt(false)}>
+          <TeamLeiste sitzung={aktivInfo.sitzung} ordner={aktivInfo.ordner} tab={aktivInfo.art === "chat" ? aktivInfo.id : undefined} />
+        </Blatt>
+      )}
 
       {frage && <SchliessenFrage info={liste.find((t) => t.id === frage)} abbrechen={() => { setFrage(null); setFokus((f) => f + 1); }}
         bestaetigen={() => { const id = frage; setFrage(null); void loeschen(id); }} />}

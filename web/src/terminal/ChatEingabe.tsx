@@ -4,6 +4,7 @@ import { ArrowUp, Check, ChevronDown, ImagePlus, Square, X } from "lucide-react"
 import { FAMILIE } from "../team/modelle.tsx";
 import { bildUrl } from "./ChatBilder.tsx";
 import type { EntwurfBild } from "./entwurf.ts";
+import { useHandy } from "../handy.ts";
 import { CHAT_MODELLE, CHAT_MODI, type ChatModell, type ChatModus, type ChatZustand } from "./chat-typen.ts";
 
 /**
@@ -57,6 +58,7 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
     el.style.height = `${Math.min(el.scrollHeight, ZEILE_PX * MAX_ZEILEN + 20)}px`;
   }, [p.text]);
 
+  const handy = useHandy();
   const arbeitet = p.zustand.arbeitet;
   const leer = p.text.trim() === "" && !p.bilder.length;
   const [ziehen, setZiehen] = useState(false);
@@ -84,11 +86,11 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
     if (dateien.length) p.onDateien(dateien);
   };
   const platzhalter = p.gesperrt ? "Diese Sitzung ist beendet. Mit „Fortsetzen“ unten geht es weiter."
-    : arbeitet ? "Claude arbeitet. Schreib dazu, Esc stoppt."
-    : "Schreib Claude, was als Nächstes zu tun ist";
+    : arbeitet ? (handy ? "Claude arbeitet. Schreib dazu." : "Claude arbeitet. Schreib dazu, Esc stoppt.")
+    : handy ? "Nachricht an Claude" : "Schreib Claude, was als Nächstes zu tun ist";
 
   return (
-    <div className="@container shrink-0 px-4 pt-2 pb-4">
+    <div className="@container shrink-0 px-4 pt-2 pb-4 handy:px-2 handy:pt-1 handy:pb-2">
       {/* Die Breite wächst mit dem Chat-Bereich, wie die Lesespalte darüber */}
       <div className="mx-auto w-full max-w-[860px] @[1150px]:max-w-[980px] @[1500px]:max-w-[1160px] @[1900px]:max-w-[1320px]">
         {/* Der Rahmen trägt die Farbe des Modus; --m ist ihr Zahlentripel */}
@@ -112,15 +114,15 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
             </ul>
           )}
           <textarea ref={setzen} value={p.text} onChange={(e) => p.setText(e.target.value)} onKeyDown={p.onTaste} onPaste={einfuegen}
-            disabled={p.gesperrt} rows={1} placeholder={platzhalter} aria-label="Nachricht an Claude" spellCheck={false}
+            disabled={p.gesperrt} rows={1} placeholder={platzhalter} aria-label="Nachricht an Claude" spellCheck={false} enterKeyHint={handy ? "enter" : undefined}
             style={{ lineHeight: `${ZEILE_PX}px`, outline: "none" /* den Fokus zeigt der Rahmen der ganzen Box */ }}
-            className="block max-h-[240px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14.5px] text-text outline-none placeholder:text-still focus-visible:outline-none disabled:cursor-not-allowed" />
+            className="block max-h-[240px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14.5px] handy:text-[16px] text-text outline-none placeholder:text-still focus-visible:outline-none disabled:cursor-not-allowed" />
           <div className={`flex items-center gap-1.5 rounded-b-[15px] px-2 pt-1.5 pb-2 ${p.gesperrt ? "" : "bg-[rgb(var(--m)/0.06)]"}`}>
             <Auswahl<ChatModell> label="Modell" wert={p.zustand.modell} gesperrt={p.gesperrt} werte={CHAT_MODELLE}
               zeige={(m) => ({ wort: FAMILIE[m].wort, farbe: FAMILIE[m].farbe, unter: FAMILIE[m].wofuer })} onWahl={p.onModell} />
             <Auswahl<ChatModus> label="Modus" wert={p.zustand.modus} gesperrt={p.gesperrt} werte={CHAT_MODI}
               zeige={(m) => MODUS[m]} onWahl={p.onModus} tipp="Umschalt+Tab wechselt" />
-            <label className={`relative grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full border border-linie-stark text-leise focus-within:border-glut/70 focus-within:text-text hover:bg-white/[0.07] hover:text-text ${p.gesperrt ? "pointer-events-none opacity-50" : ""}`} title="Bild anhängen (auch per Strg+V oder Ziehen)">
+            <label className={`relative grid h-8 w-8 handy:h-10 handy:w-10 shrink-0 cursor-pointer place-items-center rounded-full border border-linie-stark text-leise focus-within:border-glut/70 focus-within:text-text hover:bg-white/[0.07] hover:text-text ${p.gesperrt ? "pointer-events-none opacity-50" : ""}`} title="Bild anhängen (auch per Strg+V oder Ziehen)">
               <input ref={bildFeld} type="file" accept="image/*" multiple disabled={p.gesperrt} aria-label="Bild anhängen"
                 onChange={(e) => waehlen(e.currentTarget)} className="sr-only" />
               <ImagePlus size={15} aria-hidden />
@@ -130,12 +132,12 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
             </span>
             {arbeitet && (
               <button type="button" onClick={p.onStopp} disabled={p.gesperrt} aria-label="Claude stoppen (Esc)" title="Stoppen (Esc)"
-                className={`ml-auto grid h-8 w-8 shrink-0 place-items-center rounded-full border border-alarm/50 bg-alarm/10 text-alarm hover:bg-alarm/20 ${p.gesperrt ? "" : "@[860px]:ml-0"}`}>
+                className={`ml-auto grid h-8 w-8 handy:h-10 handy:w-10 shrink-0 place-items-center rounded-full border border-alarm/50 bg-alarm/10 text-alarm hover:bg-alarm/20 ${p.gesperrt ? "" : "@[860px]:ml-0"}`}>
                 <Square size={12} fill="currentColor" aria-hidden />
               </button>
             )}
             <button type="button" onClick={p.onSenden} disabled={p.gesperrt || leer || p.sendet} aria-label="Senden (Enter)" title={arbeitet ? "Zwischenruf senden (Enter), wird beim nächsten Schritt berücksichtigt" : "Senden (Enter)"}
-              className={`${arbeitet ? "" : "ml-auto"} grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#5ee6ff,#9b7bff)] text-[#071021] shadow-[0_0_18px_-6px_rgb(94_230_255/0.8)] transition-[filter,opacity] hover:brightness-110 disabled:opacity-30 disabled:shadow-none ${p.gesperrt || arbeitet ? "" : "@[860px]:ml-0"}`}>
+              className={`${arbeitet ? "" : "ml-auto"} grid h-8 w-8 handy:h-10 handy:w-10 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#5ee6ff,#9b7bff)] text-[#071021] shadow-[0_0_18px_-6px_rgb(94_230_255/0.8)] transition-[filter,opacity] hover:brightness-110 disabled:opacity-30 disabled:shadow-none ${p.gesperrt || arbeitet ? "" : "@[860px]:ml-0"}`}>
               <ArrowUp size={16} strokeWidth={2.5} aria-hidden />
             </button>
           </div>
@@ -155,7 +157,7 @@ const Vorschau = memo(function Vorschau({ b, n, onWeg, feld }: { b: EntwurfBild;
     <li className="relative">
       <img src={url ?? undefined} alt={`Vorschau Bild ${n}`} className="block h-14 w-14 rounded-[8px] border border-linie-stark object-cover" />
       <button type="button" onClick={() => { onWeg(b.id); feld.current?.focus(); }} aria-label={`Bild ${n} entfernen`}
-        className="absolute -top-1.5 -right-1.5 grid h-5 w-5 place-items-center rounded-full border border-linie-stark bg-[#0d1428] text-leise hover:text-alarm">
+        className="absolute -top-1.5 -right-1.5 grid h-5 w-5 handy:-top-2.5 handy:-right-2.5 handy:h-8 handy:w-8 place-items-center rounded-full border border-linie-stark bg-[#0d1428] text-leise hover:text-alarm">
         <X size={11} aria-hidden />
       </button>
     </li>
@@ -197,25 +199,25 @@ function Auswahl<T extends string>({ label, wert, werte, zeige, onWahl, gesperrt
   };
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0 handy:static">
       <button ref={knopf} type="button" disabled={gesperrt} aria-haspopup="listbox" aria-expanded={offen} aria-controls={offen ? id : undefined}
         aria-label={`${label}: ${jetzt.wort}${jetzt.folge ? `, ${jetzt.folge}` : ""}`} title={tipp ? `${jetzt.unter} (${tipp})` : jetzt.unter}
         onClick={() => setOffen((o) => !o)}
         onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); setOffen(true); } }}
         style={jetzt.rgb ? ({ "--a": jetzt.rgb } as CSSProperties) : undefined}
-        className={`flex h-8 items-center gap-2 rounded-full border px-3 text-[13px] disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`flex h-8 max-w-full items-center gap-2 rounded-full border px-3 text-[13px] handy:h-10 handy:gap-1.5 handy:px-2.5 disabled:cursor-not-allowed disabled:opacity-50 ${
           jetzt.rgb
             ? `border-[rgb(var(--a)/0.55)] font-medium hover:border-[rgb(var(--a)/0.9)] ${offen ? "bg-[rgb(var(--a)/0.24)]" : "bg-[rgb(var(--a)/0.14)] hover:bg-[rgb(var(--a)/0.2)]"}`
             : `border-linie-stark text-text hover:border-linie-stark hover:bg-white/[0.07] ${offen ? "bg-white/[0.07]" : "bg-white/[0.035]"}`}`}>
         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: jetzt.farbe, boxShadow: jetzt.rgb ? `0 0 8px rgb(${jetzt.rgb} / 0.7)` : undefined }} aria-hidden />
-        <span className="whitespace-nowrap" style={jetzt.rgb ? { color: jetzt.farbe } : undefined}>{jetzt.wort}</span>
+        <span className="truncate whitespace-nowrap" style={jetzt.rgb ? { color: jetzt.farbe } : undefined}>{jetzt.wort}</span>
         {jetzt.folge && <span className="hidden whitespace-nowrap text-[12.5px] font-normal text-leise @[640px]:inline">{jetzt.folge}</span>}
-        <ChevronDown size={12} className={`text-still transition-transform ${offen ? "rotate-180" : ""}`} aria-hidden />
+        <ChevronDown size={12} className={`shrink-0 text-still handy:hidden transition-transform ${offen ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {offen && (
         <ul ref={liste} id={id} role="listbox" aria-label={label} tabIndex={-1} onKeyDown={taste}
           aria-activedescendant={`${id}-${markiert}`}
-          className="glas absolute bottom-full left-0 z-30 mb-2 w-[310px] rounded-[14px]! p-1.5 shadow-[0_20px_50px_-16px_rgb(0_0_0/0.85)] outline-none">
+          className="glas absolute bottom-full left-0 z-30 mb-2 w-[310px] handy:right-0 handy:w-auto handy:bg-[#0f1628]! rounded-[14px]! p-1.5 shadow-[0_20px_50px_-16px_rgb(0_0_0/0.85)] outline-none">
           {werte.map((w, i) => {
             const z = zeige(w);
             return (
@@ -237,7 +239,7 @@ function Auswahl<T extends string>({ label, wert, werte, zeige, onWahl, gesperrt
 function Option({ id, an, markiert, onMaus, onKlick, children }: { id: string; an: boolean; markiert: boolean; onMaus: () => void; onKlick: () => void; children: ReactNode }) {
   return (
     <li id={id} role="option" aria-selected={an} onMouseMove={onMaus} onClick={onKlick}
-      className={`flex cursor-pointer items-start gap-2.5 rounded-[10px] px-2.5 py-2 ${markiert ? "bg-glut/10 shadow-[inset_0_0_0_1px_rgb(94_230_255/0.35)]" : ""}`}>
+      className={`flex cursor-pointer items-start gap-2.5 rounded-[10px] px-2.5 py-2 handy:py-3 ${markiert ? "bg-glut/10 shadow-[inset_0_0_0_1px_rgb(94_230_255/0.35)]" : ""}`}>
       {children}
       <Check size={14} className={`mt-[3px] shrink-0 text-glut ${an ? "" : "invisible"}`} aria-hidden />
     </li>

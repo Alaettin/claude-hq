@@ -250,7 +250,7 @@ export function Dienste() {
       )}
 
       {meldung && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 handy:bottom-[calc(var(--leiste)+1rem)] z-50 flex justify-center px-4">
           <div role={meldung.art === "fehler" ? "alert" : "status"}
             className={`glas pointer-events-auto flex max-w-[640px] items-start gap-3 rounded-[16px]! px-5 py-3 text-[14px] ${meldung.art === "fehler" ? "border-alarm/50!" : ""}`}>
             {meldung.art === "fehler" ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-alarm" aria-hidden /> : <Check size={16} className="mt-0.5 shrink-0 text-gut" aria-hidden />}
@@ -337,7 +337,7 @@ function Schalter({ an, gemischt, gesperrt, beschriftung, onChange, warten }: {
   return (
     <button type="button" role="switch" aria-checked={gemischt ? "mixed" : an} aria-label={beschriftung} disabled={gesperrt}
       aria-disabled={gesperrt || warten} onClick={() => { if (!gesperrt && !warten) onChange(); }} aria-busy={warten}
-      className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors disabled:cursor-not-allowed aria-disabled:cursor-not-allowed ${gesperrt ? "opacity-40" : warten ? "opacity-70" : ""} ${
+      className={`relative h-5 w-9 shrink-0 handy:before:absolute handy:before:-inset-3 rounded-full border transition-colors disabled:cursor-not-allowed aria-disabled:cursor-not-allowed ${gesperrt ? "opacity-40" : warten ? "opacity-70" : ""} ${
         an || gemischt ? "border-glut/60 bg-glut/25" : "border-linie-stark bg-white/[0.05]"}`}>
       <span className={`absolute top-[2px] left-[2px] h-3.5 w-3.5 rounded-full transition-transform ${
         gemischt ? "translate-x-[7px] bg-glut" : an ? "translate-x-4 bg-glut shadow-[0_0_8px_#5ee6ff]" : "bg-leise"}`} />

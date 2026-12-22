@@ -38,8 +38,13 @@ export function leseCookie(kopf: string | undefined, name = COOKIE) {
   return undefined;
 }
 
-export const cookieSetzen = (token: string) =>
-  `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${60 * 60 * 24 * 30}`;
+export const cookieSetzen = (token: string, nurHttps = false) =>
+  `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${60 * 60 * 24 * 30}${nurHttps ? "; Secure" : ""}`;
+
+// Fernzugriff über `tailscale serve`: genau ein Name im eigenen Tailnet, sonst nichts. HQ lauscht weiter nur auf 127.0.0.1.
+export const fernHostAus = (x: unknown): string | null =>
+  typeof x === "string" && /^[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net$/i.test(x) ? x.toLowerCase() : null;
+export const istFern = (host: string | undefined, fern: string | null) => !!fern && host?.toLowerCase() === fern;
 
 // Erlaubte Hosts: der Server selbst und der Vite-Entwicklungsserver davor.
 export function erlaubteHosts(ports: number[]) {

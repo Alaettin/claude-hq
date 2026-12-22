@@ -13,6 +13,7 @@ import { OPTIONEN } from "../design/monaco.ts";
 import { api, standNeuLaden, useStand, type Datei } from "../daten.ts";
 import { gehe, useOrt } from "../navigation.ts";
 import { Ansichtskopf, Knopf, Leer, Marke } from "../design/bausteine.tsx";
+import { DetailBereich, zumDetail } from "../design/detail.tsx";
 import { dateiName, groesse, kurzpfad, vor, zahl, zeitpunkt } from "../format.ts";
 
 type Ast = { schluessel: string; wort: string; dateien: Datei[]; unter?: Ast[] };
@@ -73,6 +74,7 @@ export function Dateien() {
     return stand.dateien.filter((d) => `${d.name} ${d.projekt ?? ""} ${d.beschreibung ?? ""}`.toLowerCase().includes(q) || inhaltTreffer.has(d.pfad));
   }, [suche, stand.dateien, inhaltTreffer]);
   const aeste = useMemo(() => baum(gefiltert), [gefiltert]);
+  useEffect(() => { if (wunsch) zumDetail(); }, [wunsch]);
 
   return (
     <>
@@ -80,7 +82,7 @@ export function Dateien() {
         titel="Datei-Zentrale"
         unter={`${stand.dateien.length} Dateien, die Claude liest: Regeln, Erinnerungen, Projektanweisungen, Skills und Pläne. Lesen geht immer, gespeichert wird nur nach einem Vergleich und mit Sicherung.`}
       />
-      <div className="grid h-[calc(100vh-13.5rem)] min-h-[560px] gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid h-[calc(100vh-13.5rem)] min-h-[560px] gap-5 handy:h-auto handy:grid-cols-[minmax(0,1fr)] handy:grid-rows-[min(60dvh,30rem)_auto] lg:grid-cols-[320px_minmax(0,1fr)]">
         <nav aria-label="Dateibaum" className="glas flex min-h-0 flex-col overflow-hidden">
           <label className="m-3 flex h-10 items-center gap-2 rounded-full border border-linie bg-black/20 px-3.5 focus-within:border-glut/50">
             <Search size={15} className="text-leise" aria-hidden />
@@ -92,7 +94,11 @@ export function Dateien() {
             {aeste.map((a) => <Zweig key={a.schluessel} ast={a} tiefe={0} gewaehlt={gewaehlt?.pfad} offenStart={!!suche || a.schluessel === gewaehlt?.gruppe || a.schluessel === "global"} suche={!!suche} />)}
           </div>
         </nav>
-        {gewaehlt ? <Ansicht key={gewaehlt.pfad} d={gewaehlt} jetzt={stand.erstellt} mcp={stand.mcp} /> : <div className="glas"><Leer>Diese Datei gibt es nicht mehr.</Leer></div>}
+        <DetailBereich className="contents handy:block">
+          <div className="contents handy:grid handy:h-[calc(100dvh-10.5rem)] handy:min-h-[420px]">
+            {gewaehlt ? <Ansicht key={gewaehlt.pfad} d={gewaehlt} jetzt={stand.erstellt} mcp={stand.mcp} /> : <div className="glas"><Leer>Diese Datei gibt es nicht mehr.</Leer></div>}
+          </div>
+        </DetailBereich>
       </div>
     </>
   );
@@ -107,7 +113,7 @@ function Zweig({ ast, tiefe, gewaehlt, offenStart, suche }: { ast: Ast; tiefe: n
   return (
     <div>
       <button type="button" onClick={() => setOffen(!offen)} aria-expanded={offen}
-        className={`flex h-9 w-full items-center gap-1.5 rounded-[10px] pr-2 text-left hover:bg-white/[0.04] ${tiefe === 0 ? "text-[14px] font-semibold text-text" : "text-[13px] text-[#c3cbe6]"}`}
+        className={`flex h-9 w-full items-center gap-1.5 handy:h-11 rounded-[10px] pr-2 text-left hover:bg-white/[0.04] ${tiefe === 0 ? "text-[14px] font-semibold text-text" : "text-[13px] text-[#c3cbe6]"}`}
         style={{ paddingLeft: 8 + tiefe * 14 }}>
         <ChevronRight size={15} className={`shrink-0 text-leise transition-transform ${offen ? "rotate-90" : ""}`} aria-hidden />
         <span className="truncate">{ast.wort}</span>
@@ -129,7 +135,7 @@ function Blatt({ d, tiefe, an }: { d: Datei; tiefe: number; an: boolean }) {
   const wort = d.gruppe === "plaene" ? (d.beschreibung ?? d.name) : d.gruppe === "projekte" ? d.name : dateiName(d);
   return (
     <button ref={ref} type="button" onClick={() => gehe("dateien", { pfad: d.pfad })} aria-current={an ? "true" : undefined} title={kurzpfad(d.pfad)}
-      className={`relative flex h-8 w-full items-center gap-2 rounded-[8px] pr-2 text-left text-[13px] transition-colors ${an ? "bg-glut/10 text-text" : "text-leise hover:bg-white/[0.04] hover:text-text"}`}
+      className={`relative flex h-8 w-full items-center gap-2 handy:h-11 rounded-[8px] pr-2 text-left text-[13px] transition-colors ${an ? "bg-glut/10 text-text" : "text-leise hover:bg-white/[0.04] hover:text-text"}`}
       style={{ paddingLeft: 12 + tiefe * 14 }}>
       {an && <span className="absolute top-1.5 bottom-1.5 left-1 w-[2px] rounded-full bg-glut" aria-hidden />}
       <span className="min-w-0 flex-1 truncate">{wort}</span>
@@ -254,7 +260,7 @@ function Ansicht({ d, jetzt, mcp }: { d: Datei; jetzt: number; mcp: { name: stri
         <div className="mt-4 flex flex-wrap items-center gap-1" role="tablist">
           {REITER.map(({ id, wort, Icon, aus }) => (
             <button key={id} type="button" role="tab" aria-selected={reiter === id} disabled={aus} onClick={() => setReiter(id)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors disabled:opacity-35 ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors handy:h-10 disabled:opacity-35 ${
                 reiter === id ? "bg-white/[0.08] text-text" : "text-leise enabled:hover:text-text"}`}>
               <Icon size={14} aria-hidden />{wort}
             </button>
@@ -343,7 +349,7 @@ function Sicherungen({ pfad, aktuell, sprache, wiederhergestellt }: {
     </Leer>
   );
   return (
-    <div className="grid h-full grid-cols-[240px_minmax(0,1fr)]">
+    <div className="grid h-full grid-cols-[240px_minmax(0,1fr)] handy:grid-cols-[minmax(0,1fr)] handy:grid-rows-[8rem_minmax(0,1fr)]">
       <ul className="overflow-y-auto border-r border-linie p-2" aria-label="Sicherungen">
         {liste.map((s) => (
           <li key={s.id}>

@@ -35,6 +35,8 @@ function TabSymbol({ art }: { art: TerminalArt }) {
 export const TAB_MIME = "application/x-hq-terminal-tab";
 
 export interface BereichProps {
+  /** Ersetzt die Tab-Zeile (Handy) */
+  kopf?: React.ReactNode;
   tabs: TerminalInfo[];
   aktivId: string | null;
   /** Dieser Bereich hat den Fokus der Ansicht */
@@ -85,7 +87,7 @@ export function Bereich(p: BereichProps) {
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={p.onBereichAktiv} onFocusCapture={p.onBereichAktiv}
       data-bereich-aktiv={p.istAktiv} {...dragProps}>
-      <div className="@container flex items-end gap-1 border-b border-linie px-3 pt-2.5" role="tablist" aria-label="Terminal-Tabs">
+      {p.kopf ?? <div className="@container flex items-end gap-1 border-b border-linie px-3 pt-2.5" role="tablist" aria-label="Terminal-Tabs">
         <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
           {p.tabs.map((t) => {
             const an = t.id === p.aktivId;
@@ -146,9 +148,9 @@ export function Bereich(p: BereichProps) {
             <ChevronDown size={14} aria-hidden />
           </Knopf>
         </div>
-      </div>
+      </div>}
 
-      <div className={`min-h-0 flex-1 bg-[#080d1a] ${aktiv?.art === "chat" ? "" : "p-3"}`} role="tabpanel">
+      <div className={`min-h-0 flex-1 bg-[#080d1a] ${aktiv?.art === "chat" ? "" : "p-3 handy:p-1.5"}`} role="tabpanel">
         {aktiv?.art === "chat" ? (
           <Chat key={aktiv.id} id={aktiv.id} aktiv={p.istAktiv} fokus={p.fokus} laeuft={aktiv.laeuft}
             onInfo={p.onInfo} onEnde={(c) => p.onEnde(aktiv.id, c)} onWeg={() => p.onWeg(aktiv.id)} />
@@ -159,7 +161,7 @@ export function Bereich(p: BereichProps) {
           <div className="grid h-full place-items-center px-6 text-center text-[14px] text-leise">
             <div>
               <p>Dieser Bereich ist leer.</p>
-              <p className="mt-1 text-[13px] text-still">Neuer Chat mit Strg+T oder ziehe einen Tab hierher.</p>
+              <p className="mt-1 text-[13px] text-still handy:hidden">Neuer Chat mit Strg+T oder ziehe einen Tab hierher.</p>
             </div>
           </div>
         )}

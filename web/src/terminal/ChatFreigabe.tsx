@@ -84,7 +84,7 @@ function Werkzeug({ e, senden, kuerzel }: { e: FreigabeEintrag; senden: Freigabe
           </p>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3.5">
+      <div className="freigabe-knoepfe flex flex-wrap items-center gap-2 px-4 pt-3 pb-3.5">
         <Knopf art="haupt" klein disabled={weg} onClick={() => antworten("erlauben")}><Check size={14} aria-hidden />Erlauben</Knopf>
         {e.immerMoeglich && <Knopf klein disabled={weg} onClick={() => antworten("immer")}><CheckCheck size={14} aria-hidden />Immer erlauben</Knopf>}
         <Knopf art="leise" klein disabled={weg} onClick={() => antworten("ablehnen")}><X size={14} aria-hidden />Ablehnen</Knopf>
@@ -105,10 +105,10 @@ function Plan({ e, senden, kuerzel }: { e: FreigabeEintrag; senden: FreigabeSend
   return (
     <>
       <Kopf icon={<ClipboardList size={16} aria-hidden />} titel="Plan zur Abnahme" unter="Claude hat fertig geplant und möchte mit der Umsetzung beginnen." />
-      <div className="mx-4 mt-3 max-h-[420px] overflow-y-auto rounded-[10px] border border-linie bg-[#0a1020]/70 px-4 py-1">
+      <div className="mx-4 mt-3 max-h-[420px] handy:mx-2 handy:max-h-[50vh] handy:px-3 overflow-y-auto rounded-[10px] border border-linie bg-[#0a1020]/70 px-4 py-1">
         <div className="prosa chat-prosa" dangerouslySetInnerHTML={{ __html: html }} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3.5">
+      <div className="freigabe-knoepfe flex flex-wrap items-center gap-2 px-4 pt-3 pb-3.5">
         <Knopf art="haupt" klein disabled={weg} onClick={() => antworten("erlauben")}><Check size={14} aria-hidden />Plan annehmen</Knopf>
         <Knopf art="leise" klein disabled={weg} onClick={() => antworten("ablehnen")}>Weiter planen</Knopf>
         {kuerzel && (
@@ -162,7 +162,7 @@ function Fragen({ e, senden }: { e: FreigabeEintrag; senden: FreigabeSenden }) {
                   const an = gewaehlt.includes(o.label);
                   const andere = o.label === ANDERE;
                   return (
-                    <label key={o.label} className={`flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2 transition-colors ${
+                    <label key={o.label} className={`flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2 handy:py-3 transition-colors ${
                       an ? "border-glut/55 bg-glut/[0.08]" : "border-linie hover:border-linie-stark"}`}>
                       <input type={mehrfach ? "checkbox" : "radio"} name={name} checked={an} disabled={weg}
                         onChange={() => umschalten(i, o.label, mehrfach)} className="mt-[3px] accent-[#5ee6ff]" />
@@ -173,7 +173,7 @@ function Fragen({ e, senden }: { e: FreigabeEintrag; senden: FreigabeSenden }) {
                           <input value={frei[i] ?? ""} onChange={(ev) => setFrei((x) => ({ ...x, [i]: ev.target.value }))} autoFocus disabled={weg}
                             onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); abschicken(); } }}
                             aria-label={`Eigene Antwort auf: ${f.question}`} placeholder="Eigene Antwort"
-                            className="mt-1.5 h-8 w-full rounded-[8px] border border-linie-stark bg-[#0a1020] px-2.5 text-[13.5px] text-text outline-none placeholder:text-still focus:border-glut/60" />
+                            className="mt-1.5 h-8 handy:h-11 handy:text-[16px] w-full rounded-[8px] border border-linie-stark bg-[#0a1020] px-2.5 text-[13.5px] text-text outline-none placeholder:text-still focus:border-glut/60" />
                         )}
                       </span>
                     </label>
@@ -184,7 +184,7 @@ function Fragen({ e, senden }: { e: FreigabeEintrag; senden: FreigabeSenden }) {
           );
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3.5">
+      <div className="freigabe-knoepfe flex flex-wrap items-center gap-2 px-4 pt-3 pb-3.5">
         <Knopf art="haupt" klein disabled={!komplett || weg} onClick={abschicken}><Check size={14} aria-hidden />Antworten</Knopf>
         <Knopf art="leise" klein disabled={weg} onClick={() => { if (!weg) { setWeg(true); senden(e.id, "ablehnen"); } }}>Nicht beantworten</Knopf>
       </div>

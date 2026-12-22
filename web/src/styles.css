@@ -6,6 +6,11 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
+/* Handy-Ansicht: dieselbe Bedingung wie HANDY in handy.ts. Blockform, denn die Kurzform zerlegt Tailwind am Komma. */
+@custom-variant handy {
+  @media (max-width: 767px), ((max-height: 500px) and (pointer: coarse)) { @slot; }
+}
+
 @theme {
   --font-titel: "Unbounded Variable", "IBM Plex Sans", sans-serif;
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;
@@ -75,6 +80,21 @@ body {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.04),
     0 24px 60px -30px rgb(0 0 0 / 0.7);
+}
+
+/* Handy: Höhe der Leiste unten. Bei offener Bildschirmtastatur verschwindet sie, der Platz gehört dem Text. */
+:root { --leiste: 0px; }
+@media (max-width: 767px), ((max-height: 500px) and (pointer: coarse)) {
+  :root { --leiste: calc(3.75rem + env(safe-area-inset-bottom)); }
+  :root[data-tastatur] { --leiste: 0px; }
+  :root[data-tastatur] .handy-leiste { display: none; }
+  /* Freigaben: eine Antwort je Zeile und Abstand dazwischen, damit der Daumen nicht das Falsche trifft */
+  .freigabe-knoepfe { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+  .freigabe-knoepfe > button { height: 3rem; font-size: 15px; border: 1px solid var(--color-linie-stark); }
+  /* Die Uhrzeit steht nur an deinen Nachrichten, die Spalte dafür ginge sonst dem Text jeder Zeile ab */
+  .chat-verlauf .chat-zeile:not(.chat-nutzer) { grid-template-columns: 20px minmax(0, 1fr); column-gap: 0.5rem; }
+  .chat-verlauf .chat-zeile:not(.chat-nutzer) > .zahl:last-child { display: none; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 
 .zahl {

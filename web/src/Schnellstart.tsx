@@ -1,8 +1,9 @@
 // Schnellstart (Strg+K, überall im HQ): Befehlspalette, die Terminals in Projekten startet oder Sitzungen fortsetzt.
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { MessageSquareText, Play, Sparkles, SquareTerminal } from "lucide-react";
+import { MessageSquareText, Play, Sparkles, SquareTerminal, X } from "lucide-react";
 import { api, useStand } from "./daten.ts";
 import { vorschau } from "./design/bausteine.tsx";
+import { istHandy } from "./handy.ts";
 import { gehe } from "./navigation.ts";
 import type { EinstellungSchluessel } from "./einstellungen.ts";
 import type { ChatModell, ChatModus } from "./terminal/chat-typen.ts";
@@ -99,7 +100,7 @@ function Palette() {
     return () => { window.removeEventListener("keydown", taste, true); window.removeEventListener(EREIGNIS, oeffnen); };
   }, []);
 
-  useEffect(() => { if (offen) eingabe.current?.focus(); }, [offen]);
+  useEffect(() => { if (offen && !istHandy()) eingabe.current?.focus(); }, [offen]);
 
   const alle = useMemo<Eintrag[]>(() => {
     const projekte = stand.projekte.filter((p) => !p.archiviert).toSorted((a, b) => (b.geaendert ?? 0) - (a.geaendert ?? 0));
@@ -148,7 +149,7 @@ function Palette() {
 
   const aktiv = gefiltert[auswahl];
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-[#04070f]/70 px-4 pt-[14vh] backdrop-blur-sm"
+    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-[#04070f]/70 px-4 pt-[14vh] backdrop-blur-sm handy:px-2 handy:pt-2"
       onMouseDown={(e) => { if (e.target === e.currentTarget) schliessen(); }}>
       <div role="dialog" aria-modal="true" aria-label="Schnellstart" onKeyDown={taste}
         className="glas w-full max-w-[640px] overflow-hidden rounded-[20px]! shadow-[0_30px_80px_-20px_rgb(0_0_0/0.7)]">
@@ -158,9 +159,10 @@ function Palette() {
             role="combobox" aria-expanded="true" aria-controls="schnellstart-liste" aria-activedescendant={aktiv ? `schnellstart-${auswahl}` : undefined}
             aria-label="Schnellstart durchsuchen" autoComplete="off" spellCheck={false}
             className="h-14 min-w-0 flex-1 bg-transparent text-[16px] text-text outline-none focus-visible:outline-none placeholder:text-still" />
-          <kbd className="rounded-md border border-linie px-1.5 py-0.5 text-[11px] text-leise">Esc</kbd>
+          <kbd className="rounded-md border border-linie px-1.5 py-0.5 text-[11px] text-leise handy:hidden">Esc</kbd>
+          <button type="button" onClick={schliessen} aria-label="Schließen" className="-mr-3 hidden h-11 w-11 shrink-0 place-items-center text-leise handy:grid"><X size={19} aria-hidden /></button>
         </div>
-        <ul ref={liste} id="schnellstart-liste" role="listbox" aria-label="Ergebnisse" className="max-h-[46vh] overflow-y-auto p-2">
+        <ul ref={liste} id="schnellstart-liste" role="listbox" aria-label="Ergebnisse" className="max-h-[46vh] handy:max-h-[calc(var(--hoehe,100dvh)-6rem)] overflow-y-auto p-2">
           {gefiltert.length === 0 && <li className="px-4 py-8 text-center text-[14px] text-leise">Nichts gefunden.</li>}
           {gefiltert.map((e, i) => (
             <li key={e.schluessel} id={`schnellstart-${i}`} data-nr={i} role="option" aria-selected={i === auswahl}
@@ -175,20 +177,20 @@ function Palette() {
               <button type="button" tabIndex={-1} title={`Claude im Terminal in ${ortVon(e)} (Umschalt+Enter)`}
                 aria-label={`Claude im Terminal in ${ortVon(e)} starten`}
                 onClick={(ev) => { ev.stopPropagation(); void starte(e, "claude"); }}
-                className={`flex h-7 items-center gap-1.5 rounded-full border border-linie px-2.5 text-[12px] text-leise hover:border-linie-stark hover:text-text ${i === auswahl ? "" : "opacity-0 group-hover:opacity-100"}`}>
+                className={`flex h-7 items-center gap-1.5 rounded-full border border-linie px-2.5 handy:hidden text-[12px] text-leise hover:border-linie-stark hover:text-text ${i === auswahl ? "" : "opacity-0 group-hover:opacity-100"}`}>
                 <Sparkles size={12} aria-hidden />Im Terminal
               </button>
               {e.art !== "sitzung" && (
                 <button type="button" tabIndex={-1} title={`PowerShell in ${ortVon(e)} (Alt+Enter)`} aria-label={`PowerShell in ${ortVon(e)} starten`}
                   onClick={(ev) => { ev.stopPropagation(); void starte(e, "powershell"); }}
-                  className={`flex h-7 items-center gap-1.5 rounded-full border border-linie px-2.5 text-[12px] text-leise hover:border-linie-stark hover:text-text ${i === auswahl ? "" : "opacity-0 group-hover:opacity-100"}`}>
+                  className={`flex h-7 items-center gap-1.5 rounded-full border border-linie px-2.5 handy:hidden text-[12px] text-leise hover:border-linie-stark hover:text-text ${i === auswahl ? "" : "opacity-0 group-hover:opacity-100"}`}>
                   <SquareTerminal size={12} aria-hidden />PowerShell
                 </button>
               )}
             </li>
           ))}
         </ul>
-        <div className="flex items-center gap-4 border-t border-linie px-5 py-2.5 text-[12px] text-leise">
+        <div className="flex items-center gap-4 border-t border-linie px-5 py-2.5 handy:hidden text-[12px] text-leise">
           <span><kbd className="text-text">Enter</kbd> Claude-Chat</span>
           <span><kbd className="text-text">Umschalt+Enter</kbd> Claude im Terminal</span>
           <span><kbd className="text-text">Alt+Enter</kbd> PowerShell</span>

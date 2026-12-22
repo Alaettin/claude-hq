@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { wurzeln } from "./pfade.ts";
+import { fernHostAus } from "./sicherheit.ts";
 import { mitWiederholung } from "./archiv.ts";
 import { CHAT_MODELLE } from "../web/src/terminal/chat-typen.ts";
 import type { ChatModell } from "../web/src/terminal/chat-typen.ts";
@@ -26,8 +27,20 @@ function ausRoh(roh: unknown): Einstellungen {
   return { modelle: { chat: wert("chat"), terminal: wert("terminal"), optimieren: wert("optimieren") } };
 }
 
+async function leseRoh(): Promise<Record<string, unknown>> {
+  try {
+    const roh: unknown = JSON.parse((await fs.readFile(datei(), "utf8")).replace(/^\uFEFF/, ""));
+    return istObjekt(roh) ? roh : {};
+  } catch { return {}; }
+}
+
 export async function leseEinstellungen(): Promise<Einstellungen> {
-  try { return ausRoh(JSON.parse((await fs.readFile(datei(), "utf8")).replace(/^\uFEFF/, ""))); } catch { return ausRoh(null); }
+  return ausRoh(await leseRoh());
+}
+
+/** Name für den Fernzugriff über Tailscale (`fernHost`). Nur von Hand in der Datei setzbar, keine Route schreibt ihn; gilt ab dem nächsten Start. */
+export async function leseFernHost(): Promise<string | null> {
+  return fernHostAus((await leseRoh()).fernHost);
 }
 
 // Schreibzugriffe laufen im Prozess hintereinander; ein Fehler blockiert die Kette nicht
@@ -45,13 +58,16 @@ export async function schreibeEinstellungen(teil: unknown): Promise<Einstellunge
     neu[k as EinstellungSchluessel] = v;
   }
   const lauf = sperre.then(async () => {
-    const aktuell = await leseEinstellungen();
+    const roh = await leseRoh();
+    const aktuell = ausRoh(roh);
+    // Der Fernzugriff steht in derselben Datei und bleibt unberührt
+    const fernHost = fernHostAus(roh.fernHost);
     const ergebnis: Einstellungen = { modelle: { ...aktuell.modelle, ...neu } };
     const ziel = datei();
     await fs.mkdir(path.dirname(ziel), { recursive: true });
     const tmp = `${ziel}.hq-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`;
     try {
-      await fs.writeFile(tmp, JSON.stringify(ergebnis, null, 2) + "\n", "utf8");
+      await fs.writeFile(tmp, JSON.stringify({ ...ergebnis, ...(fernHost ? { fernHost } : {}) }, null, 2) + "\n", "utf8");
       await mitWiederholung(() => fs.rename(tmp, ziel));
     } catch (e) { await fs.rm(tmp, { force: true }).catch(() => {}); throw e; }
     return ergebnis;

@@ -1,7 +1,8 @@
 # Claude HQ
 
 Lokales Kommandozentrum für Claude-Dateien (CLAUDE.md, Memory, Skills, Settings), Terminals,
-Sitzungen und Optimierung. Läuft nur auf diesem Rechner unter `http://127.0.0.1:3250`.
+Sitzungen und Optimierung. Läuft nur auf diesem Rechner unter `http://127.0.0.1:3250`, vom Handy aus
+über `tailscale serve` (Name in `fernHost`, `~/.claude-hq/einstellungen.json`), nie über Funnel.
 Ziel, Entscheidungen und Stolperfallen stehen in der Outline-Akte `13 Claude HQ`
 (`01 Projekte` → `01 Privat`), dieses Dokument hält nur fest, was beim Code täglich greift.
 
@@ -29,6 +30,8 @@ Ziel, Entscheidungen und Stolperfallen stehen in der Outline-Akte `13 Claude HQ`
    `zielHttp` (`server/stand.ts`); Remote-URLs nur ohne Zugangsdaten (`repoSeite` in `server/projekte.ts`).
 4. **Pixelbüro gehört nicht hinein**, es bleibt ein eigenes Projekt.
 5. Oberflächentexte Deutsch, keine Gedankenstriche.
+6. **Jede Ansicht muss am Handy gehen** (393 px): Anpassungen mit der Variante `handy:`, in TypeScript
+   `useHandy()`; Listen mit Detail nutzen `design/detail.tsx`, Dialoge von unten `design/blatt.tsx`.
 
 ## Befehle
 

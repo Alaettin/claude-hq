@@ -155,7 +155,7 @@ export function ArchivHost() {
     <>
       {frage && <ArchivDialog key={`${frage.art}:${frage.id}`} frage={frage} abbrechen={() => setFrage(null)} bestaetigen={(stand) => bestaetigt(frage, stand)} />}
       {klaerung && <KlaerungsDialog key={klaerung.nr} k={klaerung} schliessen={() => setKlaerung(null)} />}
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[55] flex justify-center px-4" role="status" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 bottom-20 handy:bottom-[calc(var(--leiste)+1rem)] z-[55] flex justify-center px-4" role="status" aria-live="polite">
         <AnimatePresence mode="wait">
           {meldung && (
             <motion.div key={meldung.nr} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}

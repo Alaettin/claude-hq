@@ -1,12 +1,14 @@
-import { Component, Suspense, lazy, type ReactNode } from "react";
-import { Activity, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users, Settings, Library } from "lucide-react";
+import { Component, Suspense, lazy, useState, type ReactNode } from "react";
+import { Activity, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users, Settings, Library, Menu, RotateCw } from "lucide-react";
 import { NichtAngemeldet, standNeuLaden, useStand } from "./daten.ts";
 import { ANSICHTEN, useOrt, type Ansicht } from "./navigation.ts";
 import { Meldungen } from "./design/bausteine.tsx";
 import { Schnellstart } from "./Schnellstart.tsx";
 import { ArchivHost } from "./archivieren.tsx";
-import { Pulspunkt, zustandWort } from "./design/zustand.tsx";
+import { Pulspunkt, zustandGruppe, zustandWort } from "./design/zustand.tsx";
 import { uhrzeit } from "./format.ts";
+import { useHandy } from "./handy.ts";
+import { Blatt } from "./design/blatt.tsx";
 import { Kommandozentrum } from "./ansichten/Kommandozentrum.tsx";
 import { Sitzungen } from "./ansichten/Sitzungen.tsx";
 import { Optimieren } from "./ansichten/Optimieren.tsx";
@@ -33,6 +35,55 @@ const MENUE: Record<Ansicht, { wort: string; Icon: typeof Radar }> = {
   einstellungen: { wort: "Einstellungen", Icon: Settings },
 };
 
+// Leiste unten am Handy: das Tägliche, der Rest steht unter „Mehr“
+const HANDY_LEISTE: { a: Ansicht; wort: string }[] = [
+  { a: "terminals", wort: "Chats" }, { a: "sitzungen", wort: "Sitzungen" }, { a: "projekte", wort: "Projekte" },
+];
+
+function HandyLeiste({ ansicht, wartet, arbeitet, offen, version }: { ansicht: Ansicht; wartet: boolean; arbeitet: boolean; offen: number; version: string }) {
+  const [mehr, setMehr] = useState(false);
+  const vorn = HANDY_LEISTE.some((e) => e.a === ansicht);
+  const knopf = (an: boolean) => `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11.5px] ${an ? "text-glut" : "text-leise"}`;
+  return (
+    <>
+      <nav aria-label="Bereiche" className="handy-leiste fixed inset-x-0 bottom-0 z-40 flex h-[var(--leiste)] border-t border-linie-stark bg-[#0b1122] pb-[env(safe-area-inset-bottom)]">
+        {HANDY_LEISTE.map(({ a, wort }) => {
+          const { Icon } = MENUE[a];
+          return (
+            <a key={a} href={`#/${a}`} aria-current={a === ansicht ? "page" : undefined} className={knopf(a === ansicht)}>
+              <span className="relative"><Icon size={21} strokeWidth={a === ansicht ? 2.2 : 1.8} aria-hidden />
+                {a === "terminals" && wartet && <span role="img" aria-label="Claude wartet auf dich" className="absolute -top-1 -right-1.5 h-2.5 w-2.5 rounded-full bg-warn" />}
+                {a === "sitzungen" && arbeitet && <span role="img" aria-label="Claude arbeitet" className="absolute -top-1 -right-1.5 h-2.5 w-2.5 rounded-full bg-glut" />}
+              </span>
+              {wort}
+            </a>
+          );
+        })}
+        <button type="button" onClick={() => setMehr(true)} aria-haspopup="dialog" aria-expanded={mehr} className={knopf(!vorn)}><Menu size={21} aria-hidden />Mehr</button>
+      </nav>
+      {mehr && (
+        <Blatt titel="Alle Bereiche" onZu={() => setMehr(false)}>
+          <ul className="grid grid-cols-2 gap-2 p-3">
+            {ANSICHTEN.filter((a) => !HANDY_LEISTE.some((e) => e.a === a)).map((a) => {
+              const { wort, Icon } = MENUE[a];
+              return (
+                <li key={a}>
+                  <a href={`#/${a}`} onClick={() => setMehr(false)} aria-current={a === ansicht ? "page" : undefined}
+                    className={`flex h-13 items-center gap-3 rounded-[14px] border px-3.5 text-[14px] ${a === ansicht ? "border-glut/50 bg-glut/10 text-text" : "border-linie text-text"}`}>
+                    <Icon size={18} className="shrink-0 text-glut" aria-hidden /><span className="truncate">{wort}</span>
+                    {a === "optimieren" && offen > 0 && <span className="zahl ml-auto rounded-full bg-warn/15 px-1.5 text-[12px] font-semibold text-warn">{offen}</span>}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="px-5 pb-2 text-[13px] text-leise"><div>Claude Code: <span className="text-text">{version}</span></div></div>
+        </Blatt>
+      )}
+    </>
+  );
+}
+
 export function App() {
   return (
     <Fehlerfang>
@@ -58,15 +109,18 @@ function Zeichen() {
 function Rahmen() {
   const stand = useStand();
   const { ansicht } = useOrt();
+  const handy = useHandy();
   const offen = stand.befunde.filter((b) => b.schwere === "hoch" || b.schwere === "mittel").length;
   const neueste = stand.claude[0];
   // Nur Hauptsitzungen zählen, Subagenten hängen an ihrer Elternsitzung
   const offene = stand.live.filter((l) => !l.eltern);
   const arbeitende = offene.filter((l) => l.arbeitet);
   const vorn = arbeitende[0] ?? offene[0];
+  const version = neueste ? `Version ${neueste.version}` : "nicht gefunden";
 
   return (
-    <div className="grid min-h-screen grid-cols-[76px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="grid min-h-screen grid-cols-[76px_minmax(0,1fr)] handy:grid-cols-[minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
+      {handy ? <HandyLeiste ansicht={ansicht} wartet={offene.some((l) => zustandGruppe(l.zustand) === "wartet")} arbeitet={arbeitende.length > 0} offen={offen} version={version} /> :
       <nav aria-label="Bereiche" className="sticky top-0 flex h-screen flex-col border-r border-linie bg-[#0b1122]/70 px-3 py-5 backdrop-blur-xl xl:px-4">
         <a href="#/zentrale" className="mb-8 flex items-center gap-3 px-2">
           <Zeichen />
@@ -106,13 +160,14 @@ function Rahmen() {
         <div className="mt-auto hidden space-y-3 px-2 text-[12px] text-leise xl:block">
           <div>
             <div className="text-still">Claude Code</div>
-            <div className="text-text" title={neueste?.pfad}>{neueste ? `Version ${neueste.version}` : "nicht gefunden"}</div>
+            <div className="text-text" title={neueste?.pfad}>{version}</div>
           </div>
         </div>
-      </nav>
+      </nav>}
 
       <div className="raster min-w-0">
-        <header className="sticky top-0 z-20 flex h-12 items-center gap-5 border-b border-linie bg-tiefsee/70 px-6 text-[13px] text-leise backdrop-blur-xl lg:px-10">
+        {/* Am Handy hat der Chat seinen eigenen Kopf, dort zählt jede Zeile */}
+        <header className={`sticky top-0 z-20 flex h-12 items-center gap-5 border-b border-linie bg-tiefsee/70 px-6 text-[13px] text-leise backdrop-blur-xl handy:gap-2 handy:pr-1 handy:pl-4 lg:px-10 ${ansicht === "terminals" ? "handy:hidden" : ""}`}>
           {vorn ? (
             <a href="#/sitzungen" className="flex min-w-0 items-center gap-2.5 hover:text-text">
               <Pulspunkt zustand={vorn.zustand} />
@@ -120,16 +175,16 @@ function Rahmen() {
                 {offene.length === 1 ? "1 Sitzung offen" : `${offene.length} Sitzungen offen`}
                 {arbeitende.length > 0 && `, ${arbeitende.length} ${arbeitende.length === 1 ? "arbeitet" : "arbeiten"}`}
               </span>
-              <span className="truncate">{vorn.titel}, {zustandWort(vorn.zustand)}</span>
+              <span className="truncate handy:hidden">{vorn.titel}, {zustandWort(vorn.zustand)}</span>
             </a>
           ) : (
             <span>Keine Sitzung offen</span>
           )}
           <button type="button" onClick={() => void standNeuLaden().catch(() => {})} title="Bestand jetzt neu einlesen"
-            className="ml-auto shrink-0 rounded-full px-2.5 py-0.5 hover:bg-white/[0.05] hover:text-text">Stand {uhrzeit(stand.erstellt)} Uhr</button>
+            className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 hover:bg-white/[0.05] hover:text-text handy:h-11">{handy ? <><RotateCw size={14} aria-hidden /><span className="sr-only">Neu einlesen, Stand</span>{uhrzeit(stand.erstellt)}</> : <>Stand {uhrzeit(stand.erstellt)} Uhr</>}</button>
         </header>
         {/* Terminals füllt die ganze Breite: Dort zählt jeder Pixel für den Verlauf, die anderen Ansichten bleiben gedeckelt */}
-        <main id="hq-haupt" tabIndex={-1} className={`outline-none ${ansicht === "terminals" ? "w-full px-3 py-3 lg:px-4" : "mx-auto w-full max-w-[1680px] px-6 py-8 lg:px-10"}`}>
+        <main id="hq-haupt" tabIndex={-1} className={`outline-none ${ansicht === "terminals" ? "w-full px-3 py-3 handy:p-0 lg:px-4" : "mx-auto w-full max-w-[1680px] px-6 py-8 handy:px-4 handy:pt-5 handy:pb-[calc(var(--leiste)+1.5rem)] lg:px-10"}`}>
           <Suspense fallback={<Laden />}>
             {ansicht === "zentrale" && <Kommandozentrum />}
             {ansicht === "sitzungen" && <Sitzungen />}
@@ -170,7 +225,7 @@ class Fehlerfang extends Component<{ children: ReactNode }, { fehler: Error | nu
           {this.state.fehler instanceof NichtAngemeldet ? (
             <>
               <h1 className="font-titel text-[22px]">Claude HQ ist gesperrt</h1>
-              <p className="mt-3 text-leise">Starte Claude HQ über start.bat. Der Anmeldelink steht auch in ~/.claude-hq/anmelden.txt.</p>
+              <p className="mt-3 text-leise">Starte Claude HQ über start.bat. Am Handy ist die Anmeldung nach 30 Tagen abgelaufen und braucht einen neuen Anmeldelink vom PC. Der Anmeldelink steht auch in ~/.claude-hq/anmelden.txt.</p>
             </>
           ) : (
             <>

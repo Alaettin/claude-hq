@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowDown, MessagesSquare } from "lucide-react";
 import { vorschau } from "../design/bausteine.tsx";
 import { uhrzeit } from "../format.ts";
+import { istHandy } from "../handy.ts";
 import { BILDER_MAX, naechsterModus, type ChatEintrag, type ChatModell, type ChatModus, type ChatVomClient, type ChatVomServer, type FreigabeAntwort } from "./chat-typen.ts";
 import { anwenden, ausVerlauf, darfEnterFreigeben, findeKarte, gruppiere, istAgentAufruf, LEER, offeneFreigabe, vorfahren, wartendeWerkzeuge, type ChatOp, type ChatStand } from "./chat-zustand.ts";
 import { SPRUNG_EREIGNIS, type SprungWunsch } from "./chat-sprung.ts";
@@ -161,7 +162,8 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
     lief.current = laeuft;
   }, [laeuft]);
 
-  useEffect(() => { if (aktiv && laeuft) feld.current?.focus({ preventScroll: true }); }, [aktiv, fokus, laeuft]);
+  // Am Handy nie von selbst: Der Fokus klappt die Bildschirmtastatur auf und verdeckt den halben Verlauf
+  useEffect(() => { if (aktiv && laeuft && !istHandy()) feld.current?.focus({ preventScroll: true }); }, [aktiv, fokus, laeuft]);
 
   // Mitscrollen nur, solange man unten steht
   const scrollen = () => {
@@ -180,12 +182,20 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
     setUnten(true);
   }, []);
   useLayoutEffect(() => { if (untenRef.current) rolle.current?.scrollTo({ top: rolle.current.scrollHeight }); }, [stand.eintraege]);
+  // Klappt die Bildschirmtastatur auf, schrumpft der Verlauf: Wer unten stand, bleibt unten
+  useEffect(() => {
+    const el = rolle.current;
+    if (!el || !istHandy()) return;
+    const ro = new ResizeObserver(() => { if (untenRef.current) el.scrollTo({ top: el.scrollHeight }); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const senden = useCallback((n: ChatVomClient) => senderRef.current(n), []);
   const freigeben = useCallback((fid: string, antwort: FreigabeAntwort, antworten?: Record<string, string>) => {
     if (antworten) gesendet.current.set(fid, antworten);
     senden(antworten ? { typ: "freigabe", id: fid, antwort, antworten } : { typ: "freigabe", id: fid, antwort });
-    requestAnimationFrame(() => feld.current?.focus({ preventScroll: true }));
+    if (!istHandy()) requestAnimationFrame(() => feld.current?.focus({ preventScroll: true }));
   }, [senden]);
 
   const offen = offeneFreigabe(stand.eintraege);
@@ -252,6 +262,8 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
   const feldTaste = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
     const leer = text.trim() === "" && !bilder.length;
+    // Die Bildschirmtastatur hat kein Umschalt+Enter: Dort macht Enter eine neue Zeile, gesendet und erlaubt wird mit den Knöpfen
+    if (e.key === "Enter" && istHandy()) return;
     if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       if (leer && offen) {
@@ -301,7 +313,7 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
       <div ref={rolle} onScroll={scrollen} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {/* Die Lesespalte wächst mit dem Bereich (Container, nicht Fenster: geteilt bleibt jede Hälfte für sich).
             Fließtext deckelt .chat-prosa auf eine lesbare Zeilenlänge, Code, Diffs und Ausgaben nutzen die Spalte. */}
-        <div className="mx-auto w-full max-w-[900px] px-4 pt-4 pb-6 sm:px-6 @[1150px]:max-w-[1060px] @[1500px]:max-w-[1300px] @[1900px]:max-w-[1600px] @[2300px]:max-w-[1900px]">
+        <div className="mx-auto w-full max-w-[900px] px-4 pt-4 pb-6 handy:px-3 handy:pt-2 sm:px-6 @[1150px]:max-w-[1060px] @[1500px]:max-w-[1300px] @[1900px]:max-w-[1600px] @[2300px]:max-w-[1900px]">
           {geladen && stand.eintraege.length === 0 ? (
             <Willkommen ordner={ordner} frei={!!info?.frei} gesperrt={gesperrt} />
           ) : (
@@ -322,7 +334,7 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
 
       {!unten && (
         <button type="button" onClick={() => nachUnten(true)}
-          className="absolute bottom-[118px] left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-linie-stark bg-[#0d1428]/95 px-3 text-[12.5px] text-leise shadow-[0_10px_30px_-10px_rgb(0_0_0/0.8)] hover:border-glut/50 hover:text-text">
+          className="absolute bottom-[118px] left-1/2 z-10 flex h-8 handy:h-10 handy:px-4 -translate-x-1/2 items-center gap-1.5 rounded-full border border-linie-stark bg-[#0d1428]/95 px-3 text-[12.5px] text-leise shadow-[0_10px_30px_-10px_rgb(0_0_0/0.8)] hover:border-glut/50 hover:text-text">
           <ArrowDown size={13} aria-hidden />Nach unten
         </button>
       )}
@@ -361,15 +373,16 @@ function Arbeitet({ eintraege }: { eintraege: ChatEintrag[] }) {
 }
 
 function Willkommen({ ordner, frei, gesperrt }: { ordner: string | null; frei: boolean; gesperrt: boolean }) {
+  const taste = istHandy() ? "" : ", Umschalt+Tab wechselt den Modus";
   return (
-    <div className="grid min-h-[44vh] place-items-center text-center">
+    <div className="grid min-h-[44vh] handy:min-h-[30vh] place-items-center text-center">
       <div className="max-w-[420px]">
         <MessagesSquare size={26} className="mx-auto text-glut" aria-hidden />
         <h2 className="mt-4 font-titel text-[19px] text-text">{frei ? "Freier Chat" : ordner ? <>Claude in {ordner}</> : "Claude"}</h2>
         <p className="mt-2 text-[14px] text-leise">
           {gesperrt ? "Diese Sitzung ist beendet."
-            : frei ? "Frag Claude, was du willst. Modell und Modus wählst du unten im Eingabefeld, Umschalt+Tab wechselt den Modus."
-            : "Beschreib, woran Claude in diesem Ordner arbeiten soll. Modell und Modus wählst du unten im Eingabefeld, Umschalt+Tab wechselt den Modus."}
+            : frei ? `Frag Claude, was du willst. Modell und Modus wählst du unten im Eingabefeld${taste}.`
+            : `Beschreib, woran Claude in diesem Ordner arbeiten soll. Modell und Modus wählst du unten im Eingabefeld${taste}.`}
         </p>
       </div>
     </div>
