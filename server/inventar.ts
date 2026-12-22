@@ -1,8 +1,9 @@
 // Findet alle Dateien, mit denen Claude arbeitet, und ordnet sie in Gruppen.
 import fs from "node:fs/promises";
 import path from "node:path";
-import { wurzeln, tokens } from "./pfade.ts";
+import { ordnerKennung, wurzeln, tokens } from "./pfade.ts";
 import { leseFrontmatter } from "./frontmatter.ts";
+import { VERBOTEN } from "./sicherheit.ts";
 import type { SkillZustand } from "../web/src/archiv-typen.ts";
 
 export type Gruppe = "global" | "team" | "memory" | "projekte" | "skills" | "plaene";
@@ -163,11 +164,17 @@ async function plaene(w: ReturnType<typeof wurzeln>): Promise<Datei[]> {
   return liste.filter((d): d is Datei => !!d);
 }
 
-// Läuft die Arbeitsordner bis Tiefe 4 ab und sammelt CLAUDE.md, AGENTS.md und .claude/-Dateien.
+// Läuft den Arbeitsordner bis Tiefe 4 ab und sammelt CLAUDE.md, AGENTS.md und .claude/-Dateien.
+// Projektwurzeln und einzelne Projektordner außerhalb davon kommen mit derselben Tiefe je Projekt dazu.
 async function projekte(w: ReturnType<typeof wurzeln>): Promise<Datei[]> {
   const ergebnis: Datei[] = [];
-  const projektName = (ordner: string) => path.relative(w.arbeit, ordner).split(path.sep).join("/") || ".";
+  const projektName = (ordner: string) => ordnerKennung(ordner, w);
+  const gesehen = new Set<string>();
   const laufe = async (ordner: string, tiefe: number) => {
+    // Überlappen sich die Wurzeln, wird jeder Ordner nur einmal gelesen
+    const merk = path.resolve(ordner).toLowerCase();
+    if (gesehen.has(merk)) return;
+    gesehen.add(merk);
     let eintraege: import("node:fs").Dirent[] = [];
     try { eintraege = await fs.readdir(ordner, { withFileTypes: true }); } catch { return; }
     for (const e of eintraege) {
@@ -189,12 +196,15 @@ async function projekte(w: ReturnType<typeof wurzeln>): Promise<Datei[]> {
             }
           } catch {}
         }
-      } else if (e.isDirectory() && tiefe < 4 && !UEBERSPRINGEN.has(e.name) && !e.name.startsWith(".")) {
+      } else if (e.isDirectory() && tiefe < 4 && !UEBERSPRINGEN.has(e.name) && !e.name.startsWith(".") && !VERBOTEN.some((r) => r.test(e.name))) {
         await laufe(pfad, tiefe + 1);
       }
     }
   };
   await laufe(w.arbeit, 0);
+  // Tiefe wie unter dem Arbeitsordner: Wurzel entspricht "Arbeit/Claude" (1), ein Einzelprojekt "Arbeit/Claude/x" (2)
+  for (const r of w.projektwurzeln) await laufe(r, 1);
+  for (const r of w.einzelprojekte) await laufe(r, 2);
   return ergebnis;
 }
 

@@ -67,7 +67,7 @@ export function verlinkteDatei(zeile: string) {
 
 // Startkontext je Ring mit Einzelposten. Die Posten eines Rings summieren sich genau auf den Ringwert:
 // bei MEMORY.md bekommt jede Zeile den Zuwachs der Tokens über die bis dahin geladenen Zeichen.
-export async function startkontext(k: Kontext, startordner = path.join(wurzeln().arbeit, "Codex")): Promise<Startkontext> {
+export async function startkontext(k: Kontext, startordner = wurzeln().startordner): Promise<Startkontext> {
   const global = k.inventar.find((d) => d.gruppe === "global" && d.name === "CLAUDE.md");
   const index = k.inventar.find((d) => d.gruppe === "memory" && d.name === "MEMORY.md");
   const skills = k.inventar.filter((d) => d.gruppe === "skills");
@@ -118,7 +118,7 @@ export async function startkontext(k: Kontext, startordner = path.join(wurzeln()
   return s;
 }
 
-export async function kontextringe(k: Kontext, startordner = path.join(wurzeln().arbeit, "Codex")): Promise<Kontextring[]> {
+export async function kontextringe(k: Kontext, startordner = wurzeln().startordner): Promise<Kontextring[]> {
   const s = await startkontext(k, startordner);
   return [
     { name: s.global.name, tokens: s.global.tokens, dateien: s.global.posten.length, pfad: s.global.posten[0]?.pfad },

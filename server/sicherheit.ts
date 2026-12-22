@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { wurzeln } from "./pfade.ts";
+import { drin, erlaubteOrdner, wurzeln } from "./pfade.ts";
 
 export const COOKIE = "hq";
 
@@ -69,9 +69,38 @@ export class PfadFehler extends Error {
 }
 
 const ENDUNGEN = new Set([".md", ".json"]);
-const VERBOTEN = [/^\.env/i, /^keykanban$/i];
+export const VERBOTEN = [/^\.env/i, /^keykanban$/i];
 
-const innerhalb = (kind: string, wurzel: string) => {
+// Ordner des Betriebssystems und der installierten Programme: nie ein Ort, an dem HQ arbeitet
+const systemOrdner = (): string[] => process.platform === "win32"
+  ? ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"].map((k) => process.env[k]).filter((x): x is string => !!x && path.isAbsolute(x))
+  : ["/etc", "/bin", "/sbin", "/usr", "/boot", "/sys", "/proc", "/dev", "/System", "/Library"];
+
+/**
+ * Darf dieser Ordner eine Wurzel sein (Projektort, Claude-Ordner)? Liefert den Grund oder null.
+ * Gilt für die Eingabe und für den echten Pfad dahinter: eine Verknüpfung auf den Benutzerordner ist der Benutzerordner.
+ */
+export function ortGesperrt(voll: string, w: ReturnType<typeof wurzeln> = wurzeln()): string | null {
+  // Netzpfade und Gerätepfade (\\server\x, \\?\C:\..., \\.\...) vergleicht path.relative nicht mit dem Laufwerk: nie zulassen
+  if (/^[\\/]{2}/.test(voll)) return "darf kein Netz- oder Gerätepfad sein";
+  // Doppelpunkt hinter dem Laufwerk meint einen alternativen Datenstrom (ordner::$INDEX_ALLOCATION)
+  if (process.platform === "win32" && voll.indexOf(":", 2) !== -1) return "darf keinen Doppelpunkt enthalten";
+  if (path.parse(voll).root === voll) return "darf kein Laufwerk sein";
+  // Der Home-Ordner und alles darüber würde das ganze Benutzerprofil freigeben
+  if (drin(w.home, voll)) return "darf nicht der Benutzerordner oder ein Ordner darüber sein";
+  if (drin(voll, w.hq)) return "darf nicht im Ordner von Claude HQ liegen";
+  if (systemOrdner().some((s) => drin(voll, s))) return "darf kein Systemordner sein";
+  if (voll.split(/[\\/]/).some((teil) => VERBOTEN.some((r) => r.test(teil)))) return "ist gesperrt";
+  return null;
+}
+
+/** Echte Pfade der erlaubten Ordner. Eine Wurzel, deren echter Pfad gesperrt ist (Verknüpfung, manipulierte Einstellung), fällt weg. */
+export async function freigegebeneOrdner(w: ReturnType<typeof wurzeln> = wurzeln()): Promise<string[]> {
+  const echt = await Promise.all(erlaubteOrdner(w).map((p) => fs.realpath(p).catch(() => path.resolve(p))));
+  return echt.filter((p) => ortGesperrt(p, w) === null);
+}
+
+export const innerhalb = (kind: string, wurzel: string) => {
   const r = path.relative(wurzel, kind);
   return r === "" || (!r.startsWith("..") && !path.isAbsolute(r));
 };
@@ -101,7 +130,7 @@ export async function pruefePfad(roh: string, modus: "lesen" | "schreiben"): Pro
     if (VERBOTEN.some((r) => r.test(teil))) throw new PfadFehler(403, "Dieser Pfad ist gesperrt");
   }
 
-  const wurzelnEcht = await Promise.all([w.claude, w.arbeit].map((p) => fs.realpath(p).catch(() => path.resolve(p))));
+  const wurzelnEcht = await freigegebeneOrdner(w);
   const claudeJson = await fs.realpath(w.claudeJson).catch(() => path.resolve(w.claudeJson));
   if (echt === claudeJson) {
     if (modus === "schreiben") throw new PfadFehler(403, "~/.claude.json schreibt Claude selbst, HQ nur lesend");

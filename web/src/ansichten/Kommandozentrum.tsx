@@ -48,7 +48,7 @@ export function Kommandozentrum() {
                       <span className="min-w-0">
                         <span className="block text-[14px] font-medium text-text">{r.name}</span>
                         <span className="block truncate text-[12px] text-leise">
-                          {r.pfad ? kurzpfad(r.pfad) : r.dateien === 0 ? "Keine Datei im Startordner Codex" : i === 3 ? `${r.dateien} Skills, je bis 1.536 Zeichen` : `${r.dateien} ${r.dateien === 1 ? "Datei" : "Dateien"}`}
+                          {r.pfad ? kurzpfad(r.pfad) : r.dateien === 0 ? "Keine Datei im Startordner" : i === 3 ? `${r.dateien} Skills, je bis 1.536 Zeichen` : `${r.dateien} ${r.dateien === 1 ? "Datei" : "Dateien"}`}
                         </span>
                       </span>
                       <span className="text-right">

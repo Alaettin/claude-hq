@@ -15,8 +15,8 @@ export function ohneCode(text: string) {
     .replace(/`[^`\n]*`/g, (m) => " ".repeat(m.length));
 }
 
-// Dateien in einem Ordner _Archiv sind abgelegt und werden nicht geprüft
-export const imArchivOrdner = (pfad: string) => pfad.split(/[\\/]/).includes("_Archiv");
+// Dateien im Archivordner (Vorgabe _Archiv) sind abgelegt und werden nicht geprüft
+export const imArchivOrdner = (pfad: string) => pfad.split(/[\\/]/).includes(wurzeln().archivOrdner);
 
 export function zaehleStriche(text: string) {
   // Zeilen, die das Wort selbst nennen (die Regelzeile), zählen nicht

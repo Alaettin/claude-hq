@@ -43,9 +43,36 @@ export function dauer(ms: number) {
   return `${h} h ${min % 60} min`;
 }
 
-// Pfad unter dem Benutzerordner kürzen: C:\Users\x\.claude\CLAUDE.md → ~\.claude\CLAUDE.md
+// Ordner aus den Einstellungen, nach denen Pfade gekürzt werden; die Datenschicht setzt sie mit jedem Stand
+let anzeige: { home: string; arbeit: string } | null = null;
+export function setzeAnzeigePfade(p: { home: string; arbeit: string } | null) { anzeige = p; }
+
+const beginntMit = (p: string, ordner: string) => {
+  const o = ordner.replace(/[\\/]+$/, "");
+  return p.length >= o.length && p.slice(0, o.length).toLowerCase() === o.toLowerCase() && (p.length === o.length || /[\\/]/.test(p[o.length]));
+};
+const letzterTeil = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p;
+
+// Pfad kürzen: unter dem Arbeitsordner "Arbeit\…", sonst unter dem Benutzerordner "~\…"
 export function kurzpfad(p: string) {
+  if (anzeige) {
+    if (beginntMit(p, anzeige.arbeit)) return letzterTeil(anzeige.arbeit) + p.slice(anzeige.arbeit.replace(/[\\/]+$/, "").length);
+    if (beginntMit(p, anzeige.home)) return "~" + p.slice(anzeige.home.replace(/[\\/]+$/, "").length);
+    return p;
+  }
   return p.replace(/^[A-Za-z]:\\Users\\[^\\]+/, "~").replace(/^~\\OneDrive\\Desktop\\Arbeit/, "Arbeit");
+}
+
+// Transkriptordner von Claude Code (Pfad mit Bindestrichen statt Sonderzeichen) als Ordnername unter dem Arbeitsordner:
+// c--Users-x-OneDrive-Desktop-Arbeit-Codex → Codex
+export function transkriptOrdnerName(o: string) {
+  if (anzeige) {
+    const kopf = anzeige.arbeit.replace(/[\\/]+$/, "").replace(/[^A-Za-z0-9]/g, "-").toLowerCase() + "-";
+    if (o.toLowerCase().startsWith(kopf)) return o.slice(kopf.length);
+    const heim = anzeige.home.replace(/[\\/]+$/, "").replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
+    if (o.toLowerCase() === heim) return "Benutzerordner";
+  }
+  return o.replace(/^.*-Arbeit-/, "").replace(/^c--Users-[^-]+$/, "Benutzerordner");
 }
 
 // mcp__outline__update_document → "outline: update_document"

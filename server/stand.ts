@@ -117,8 +117,11 @@ export async function gesamtstand(jetzt = Date.now()) {
     };
   });
 
+  const w = wurzeln();
   return {
     erstellt: jetzt,
+    // Nur was die Anzeige braucht: Pfade kürzen, Akten verlinken, Archivordner benennen
+    pfade: { home: w.home, arbeit: w.arbeit, projektwurzeln: w.projektwurzeln, einzelprojekte: w.einzelprojekte, archivOrdner: w.archivOrdner, outline: w.outline },
     skills: skillListe,
     claude,
     mcp,

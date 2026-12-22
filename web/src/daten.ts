@@ -1,6 +1,7 @@
 // Datenschicht: Gesamtstand von /api/stand, Live-Sitzungen per SSE von /api/live.
 import { use, useSyncExternalStore } from "react";
 import type { Gesamtstand } from "../../server/stand.ts";
+import { setzeAnzeigePfade } from "./format.ts";
 
 export type Stand = Gesamtstand;
 export type Datei = Stand["dateien"][number];
@@ -31,13 +32,14 @@ const melden = () => { for (const h of hoerer) h(); };
 
 let erste: Promise<Stand> | null = null;
 function ersteLadung() {
-  erste ??= api<Stand>("/api/stand").then((s) => { aktuell = s; liveVerbinden(); return s; });
+  erste ??= api<Stand>("/api/stand").then((s) => { aktuell = s; setzeAnzeigePfade(s.pfade); liveVerbinden(); return s; });
   return erste;
 }
 
 export async function standNeuLaden(frisch = true) {
   const s = await api<Stand>(frisch ? "/api/stand?frisch=1" : "/api/stand");
   aktuell = { ...s, live: aktuell?.live ?? s.live };
+  setzeAnzeigePfade(s.pfade);
   melden();
   return s;
 }

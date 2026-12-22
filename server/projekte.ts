@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { wurzeln } from "./pfade.ts";
+import { ordnerKennung, wurzeln } from "./pfade.ts";
 import { leseFrontmatter } from "./frontmatter.ts";
 import type { Datei } from "./inventar.ts";
 import { archivierteProjekte } from "./archiv-liste.ts";
@@ -23,7 +23,6 @@ export interface Projekt {
   archiviert: boolean;
 }
 
-export const ARCHIV_ORDNER = "_Archiv";
 
 async function git(pfad: string): Promise<Projekt["git"]> {
   try {
@@ -111,21 +110,38 @@ export function akteAus(text: string): string | null {
   return null;
 }
 
-// Bekannte Projektordner (ohne Git und Stat), auch für Prüfungen "ist das ein Projekt von HQ".
+const gleicherOrdner = (a: string, b: string) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+// Bekannte Projektordner (ohne Git und Stat), auch für Prüfungen "ist das ein Projekt von HQ":
+// jeder Unterordner einer Projektwurzel, dazu die einzeln genannten Projektordner. Der erste Fund eines Pfads zählt.
 export async function projektOrdner(): Promise<{ name: string; pfad: string }[]> {
   const w = wurzeln();
-  const basis = path.join(w.arbeit, "Claude");
-  let namen: string[] = [];
-  try { namen = (await fs.readdir(basis, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "_frei" && e.name !== ARCHIV_ORDNER).map((e) => e.name); } catch {}
-  return [...namen.map((n) => ({ name: n, pfad: path.join(basis, n) })), { name: "Codex", pfad: path.join(w.arbeit, "Codex") }];
+  const aus: { name: string; pfad: string }[] = [];
+  const dazu = (name: string, pfad: string) => { if (!aus.some((o) => gleicherOrdner(o.pfad, pfad))) aus.push({ name, pfad }); };
+  for (const basis of w.projektwurzeln) {
+    let eintraege: import("node:fs").Dirent[] = [];
+    try { eintraege = await fs.readdir(basis, { withFileTypes: true }); } catch {}
+    for (const e of eintraege) {
+      const pfad = path.join(basis, e.name);
+      // Der Ordner für freie Chats und der Archivordner sind keine Projekte
+      if (e.isDirectory() && !e.name.startsWith(".") && e.name !== w.archivOrdner && !gleicherOrdner(pfad, w.frei)) dazu(e.name, pfad);
+    }
+  }
+  for (const pfad of w.einzelprojekte) dazu(path.basename(pfad), pfad);
+  return aus;
 }
 
-// Ordner unter Arbeit/Claude/_Archiv: gelten als archivierte Projekte und werden nicht verschoben.
+// Ordner im Archivordner einer Projektwurzel (Vorgabe Arbeit/Claude/_Archiv): gelten als archivierte Projekte und werden nicht verschoben.
 export async function archivOrdner(): Promise<{ name: string; pfad: string }[]> {
-  const basis = path.join(wurzeln().arbeit, "Claude", ARCHIV_ORDNER);
-  try {
-    return (await fs.readdir(basis, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => ({ name: e.name, pfad: path.join(basis, e.name) }));
-  } catch { return []; }
+  const w = wurzeln();
+  const aus: { name: string; pfad: string }[] = [];
+  for (const wurzel of w.projektwurzeln) {
+    const basis = path.join(wurzel, w.archivOrdner);
+    try {
+      for (const e of await fs.readdir(basis, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith(".")) aus.push({ name: e.name, pfad: path.join(basis, e.name) });
+    } catch {}
+  }
+  return aus;
 }
 
 // Memory-Dateien, aus denen memoryFuer die Zuordnung zu einem Projekt bestimmt
@@ -151,7 +167,7 @@ export async function projekte(inventar: Datei[]): Promise<Projekt[]> {
   const liste = await Promise.all(ordner.map(async (o): Promise<Projekt | null> => {
     let st;
     try { st = await fs.stat(o.pfad); } catch { return null; }
-    const rel = path.relative(w.arbeit, o.pfad).split(path.sep).join("/");
+    const rel = ordnerKennung(o.pfad, w);
     const m = memoryFuer(o.name, memoryDateien);
     const akte = m ? akteAus(m.text) : null;
     return {

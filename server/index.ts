@@ -17,7 +17,7 @@ import { terminalRouten } from "./terminal.ts";
 import type { ChatErsatz } from "./terminal.ts";
 import { diensteRouten, type DiensteErsatz } from "./dienste.ts";
 import { archivRouten } from "./archiv.ts";
-import { einstellungenRouten, leseFernHost } from "./einstellungen.ts";
+import { einstellungenRouten, ladePfade, leseFernHost } from "./einstellungen.ts";
 import { skillRouten } from "./skills.ts";
 import { UUID, bilderOrdner, bildPfad } from "./bild.ts";
 import { bildName } from "./chat.ts";
@@ -32,6 +32,8 @@ export async function baueServer(opt: Optionen = {}) {
   const port = opt.port ?? 3250;
   const token = opt.token ?? neuesToken();
   const erlaubt = erlaubteHosts([port, ...(opt.devPorts ?? [5250])]);
+  // Eingestellte Pfade gelten, bevor der erste Scan läuft
+  await ladePfade();
   const fern = await leseFernHost();
   const app = Fastify({ logger: false, bodyLimit: 8 * 1024 * 1024 });
   // Bilder im Chat gehen als base64 durch den WebSocket: 10 Bilder je höchstens 5 MiB sind zusammen rund 70 MB base64, dazu Luft für den Text: 80 MiB (ws-Standard wären 100 MiB)
@@ -68,14 +70,19 @@ export async function baueServer(opt: Optionen = {}) {
   // 15 s, frischt ein Scan im Hintergrund auf. Nur `frisch` (nach eigenem Speichern) wartet auf einen neuen Scan.
   let fertig: { zeit: number; daten: Gesamtstand } | null = null;
   let laeuft: Promise<Gesamtstand> | null = null;
+  // Fassung der Pfade: ein Scan, der vor einer Pfadänderung begann, darf den Stand danach nicht mehr füllen
+  let fassung = 0;
   const scan = () => {
+    const meine = fassung;
     const p: Promise<Gesamtstand> = gesamtstand()
-      .then((daten) => { fertig = { zeit: Date.now(), daten }; return daten; })
+      .then((daten) => { if (meine === fassung) fertig = { zeit: Date.now(), daten }; return daten; })
       .finally(() => { if (laeuft === p) laeuft = null; });
     laeuft = p;
     return p;
   };
   const veraltet = () => { if (fertig) fertig.zeit = 0; };
+  // Nach einer Pfadänderung ist der alte Stand falsch, nicht nur alt: nichts davon wird mehr ausgeliefert
+  const verwerfen = () => { fassung++; fertig = null; laeuft = null; };
   const holeStand = async (frisch = false): Promise<Gesamtstand> => {
     if (frisch) return scan();
     if (!fertig) return laeuft ?? scan();
@@ -179,10 +186,10 @@ export async function baueServer(opt: Optionen = {}) {
     }
     return reply.send(daten);
   });
-  await terminalRouten(app, { wurzeln: wurzeln(), chat: opt.chat });
+  await terminalRouten(app, { wurzeln, chat: opt.chat });
   await diensteRouten(app, { ersatz: opt.dienste });
   await archivRouten(app, { nachAenderung: veraltet });
-  await einstellungenRouten(app);
+  await einstellungenRouten(app, { nachAenderung: verwerfen });
   await skillRouten(app, { nachAenderung: veraltet });
 
   const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");

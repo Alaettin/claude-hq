@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { baueServer } from "../server/index.ts";
-import { leseFernHost, schreibeEinstellungen } from "../server/einstellungen.ts";
+import { leseFernHost, schreibeEinstellungen, schreibePfade } from "../server/einstellungen.ts";
 import { fernHostAus } from "../server/sicherheit.ts";
 import { tempWurzeln } from "./hilfe.ts";
 
@@ -88,9 +88,11 @@ describe("Fernzugriff", () => {
     }
   });
 
-  it("bleibt beim Speichern des Modells erhalten", async () => {
+  it("bleibt beim Speichern von Modell und Pfaden erhalten", async () => {
     await starte({ fernHost: FERN });
     await schreibeEinstellungen({ modelle: { chat: "opus" } });
+    expect(await leseFernHost()).toBe(FERN);
+    await schreibePfade({ pfade: { archivOrdner: "Alt" } });
     expect(await leseFernHost()).toBe(FERN);
   });
 });

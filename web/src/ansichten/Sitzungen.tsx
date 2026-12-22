@@ -6,12 +6,9 @@ import { Ansichtskopf, Chip, Knopf, Leer, Paneel, vorschau } from "../design/bau
 import { DetailBereich, zumDetail } from "../design/detail.tsx";
 import { Rangbalken } from "../design/diagramme.tsx";
 import { Pulspunkt, ZustandMarke } from "../design/zustand.tsx";
-import { dauer, groesse, kurz, vor, werkzeugName, zahl, zeitpunkt } from "../format.ts";
+import { dauer, groesse, kurz, transkriptOrdnerName, vor, werkzeugName, zahl, zeitpunkt } from "../format.ts";
 
 type Sortierung = "neu" | "tokens" | "lang";
-
-// c--Users-x-OneDrive-Desktop-Arbeit-Codex → Codex
-const ordnerName = (o: string) => o.replace(/^.*-Arbeit-/, "").replace(/^c--Users-[^-]+$/, "Benutzerordner");
 
 export function Sitzungen() {
   const stand = useStand();
@@ -150,7 +147,7 @@ function Detail({ s, startet, oeffne }: { s: Sitzung; startet: boolean; oeffne: 
   ];
   return (
     <Paneel innen="p-5">
-      <div className="text-[12px] text-leise">Arbeitsordner {ordnerName(s.ordner)}</div>
+      <div className="text-[12px] text-leise">Arbeitsordner {transkriptOrdnerName(s.ordner)}</div>
       <h2 className="mt-1 text-[18px] leading-snug font-semibold text-text">{s.titel ?? "Ohne Titel"}</h2>
       {s.prompt && (
         <blockquote className="mt-3 rounded-[12px] border border-linie bg-black/15 px-4 py-3 text-[13px] leading-relaxed text-[#c9d2ee]">

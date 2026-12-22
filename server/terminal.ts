@@ -10,6 +10,7 @@ import type { WebSocket } from "ws";
 import * as pty from "@lydell/node-pty";
 import { claudeKandidaten } from "./claude-pfad.ts";
 import type { wurzeln as W } from "./pfade.ts";
+import { freigegebeneOrdner } from "./sicherheit.ts";
 import { chatSitzung, ladeVerlauf } from "./chat.ts";
 import type { AbfrageFn, ChatSitzung, VerlaufFn } from "./chat.ts";
 import { AUFTRAG_MAX, CHAT_MODELLE, CHAT_MODI } from "../web/src/terminal/chat-typen.ts";
@@ -143,8 +144,9 @@ export async function findeSitzung(transkripte: string, ordner: string, seit: nu
 /** Ersatz für Tests: Chat-Abfrage und Verlauf, Terminal-Start (statt pty.spawn) und Pfad von claude.exe */
 export interface ChatErsatz { abfrage?: AbfrageFn; verlauf?: VerlaufFn; spawn?: typeof pty.spawn; claudePfad?: string }
 
-export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnType<typeof W>; chat?: ChatErsatz }) {
-  const w = o.wurzeln;
+export async function terminalRouten(app: FastifyInstance, o: { wurzeln: () => ReturnType<typeof W>; chat?: ChatErsatz }) {
+  // Der HQ-Ordner steht fest; alles andere wird bei jedem Zugriff frisch gelesen, weil die Einstellungen Pfade ändern können
+  const w = { hq: o.wurzeln().hq };
   const liste = new Map<string, Terminal>();
   const startet = new Map<string, Promise<Terminal>>();
   // Die Titel der Tabs gelten auch in der Sitzungsliste (stand.ts), ohne dass es dieses Modul importiert
@@ -182,7 +184,7 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
   // Nach einem HQ-Neustart: Tabs wieder anzeigen, als beendet; Claude-Tabs lassen sich fortsetzen
   try {
     const alt = JSON.parse(await fs.readFile(ablage, "utf8")) as TerminalInfo[];
-    freiEcht = await fs.realpath(w.frei).catch(() => null);
+    freiEcht = await fs.realpath(o.wurzeln().frei).catch(() => null);
     const einst = await leseEinstellungen();
     for (const t of alt) {
       delete t.frei; // wird aus dem Ordner abgeleitet, nicht aus der Datei geglaubt
@@ -207,9 +209,9 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
     if (typeof roh !== "string" || !path.isAbsolute(roh)) throw Object.assign(new Error("Ordner muss absolut sein"), { status: 400 });
     let echt: string;
     try { echt = await fs.realpath(roh); } catch { throw Object.assign(new Error("Ordner nicht gefunden"), { status: 404 }); }
-    const erlaubt = await Promise.all([w.arbeit, w.claude].map((p) => fs.realpath(p).catch(() => p)));
+    const erlaubt = await freigegebeneOrdner(o.wurzeln());
     const drin = erlaubt.some((r) => { const rel = path.relative(r, echt); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); });
-    if (!drin) throw Object.assign(new Error("Ordner liegt außerhalb von Arbeit und ~/.claude"), { status: 403 });
+    if (!drin) throw Object.assign(new Error("Ordner liegt außerhalb der erlaubten Ordner (siehe Einstellungen)"), { status: 403 });
     if (/keykanban/i.test(echt)) throw Object.assign(new Error("Dieser Ordner ist gesperrt"), { status: 403 });
     return echt;
   }
@@ -304,7 +306,7 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
     for (let i = 0; i < 90 && liste.get(t.id) === t && !t.sitzung; i++) {
       await new Promise((r) => setTimeout(r, 2000));
       const vergeben = new Set([...liste.values()].map((x) => x.sitzung).filter((x): x is string => !!x));
-      const id = await findeSitzung(w.transkripte, t.ordner, t.start, vergeben);
+      const id = await findeSitzung(o.wurzeln().transkripte, t.ordner, t.start, vergeben);
       if (id) { t.sitzung = id; senden(t, { typ: "info", info: info(t) }); await speichern(); }
     }
   }
@@ -335,8 +337,9 @@ export async function terminalRouten(app: FastifyInstance, o: { wurzeln: ReturnT
       let titel = b.titel;
       let ordnerRoh = String(b.ordner ?? "");
       if (b.frei === true) {
-        await fs.mkdir(w.frei, { recursive: true });
-        ordnerRoh = w.frei;
+        const frei = o.wurzeln().frei;
+        await fs.mkdir(frei, { recursive: true });
+        ordnerRoh = frei;
         // Neuer freier Chat heißt nach seinem Thema; nur ein fortgesetzter behält den Namen
         titel ??= b.art === "chat" ? (b.fortsetzen ? "Freier Chat" : undefined) : "Frei";
       }
