@@ -5,7 +5,7 @@ import { ArrowDown, MessagesSquare } from "lucide-react";
 import { vorschau } from "../design/bausteine.tsx";
 import { uhrzeit } from "../format.ts";
 import { istHandy } from "../handy.ts";
-import { BILDER_MAX, naechsterModus, type ChatEintrag, type ChatModell, type ChatModus, type ChatVomClient, type ChatVomServer, type FreigabeAntwort } from "./chat-typen.ts";
+import { BILDER_MAX, naechsterModus, type ChatModell, type ChatModus, type ChatVomClient, type ChatVomServer, type FreigabeAntwort } from "./chat-typen.ts";
 import { anwenden, ausVerlauf, darfEnterFreigeben, findeKarte, gruppiere, istAgentAufruf, LEER, offeneFreigabe, vorfahren, wartendeWerkzeuge, type ChatOp, type ChatStand } from "./chat-zustand.ts";
 import { SPRUNG_EREIGNIS, type SprungWunsch } from "./chat-sprung.ts";
 import { AgentKarte, SprungKontext, type Sprung } from "./ChatAgent.tsx";
@@ -325,7 +325,7 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
                   if (istAgentAufruf(e)) return <AgentKarte key={e.id} k={k} zeit={zeit} wartend={wartend} />;
                   return <EintragAnsicht key={e.id} e={e} zeit={zeit} wartet={wartend.has(e.id)} />;
                 })}
-                {arbeitet && !offen && <Arbeitet eintraege={stand.eintraege} />}
+                {arbeitet && !offen && <Arbeitet />}
               </ol>
             </SprungKontext.Provider>
           )}
@@ -358,11 +358,8 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
   );
 }
 
-/** Ruhige Zeile am Ende, solange Claude arbeitet und gerade nichts streamt */
-function Arbeitet({ eintraege }: { eintraege: ChatEintrag[] }) {
-  const letzte = eintraege.at(-1);
-  const streamt = letzte && ((letzte.art === "text" || letzte.art === "denken") && !letzte.fertig || letzte.art === "werkzeug" && !letzte.fertig);
-  if (streamt) return null;
+/** Ruhige Zeile am Ende, durchgehend solange Claude arbeitet: Ein- und Ausblenden je Streaming-Schritt flackert */
+function Arbeitet() {
   return (
     <li className="chat-zeile relative grid grid-cols-[20px_minmax(0,1fr)_auto] gap-x-3" aria-hidden>
       <span className="flex justify-center pt-[0.6em]"><span className="puls relative block h-[7px] w-[7px] rounded-full bg-glut text-glut" /></span>
