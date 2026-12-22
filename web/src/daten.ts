@@ -69,6 +69,9 @@ function liveVerbinden() {
   setInterval(() => { if (document.visibilityState === "visible") void nachladen().catch(() => {}); }, 120_000);
 }
 
+/** Letzter Stand ohne React, etwa für das Mini-Fenster; null, solange noch nichts geladen ist */
+export const aktuellerStand = (): Stand | null => aktuell;
+
 export function useStand(): Stand {
   use(ersteLadung());
   return useSyncExternalStore((h) => { hoerer.add(h); return () => hoerer.delete(h); }, () => aktuell!);

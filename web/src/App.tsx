@@ -5,6 +5,7 @@ import { ANSICHTEN, useOrt, type Ansicht } from "./navigation.ts";
 import { Meldungen } from "./design/bausteine.tsx";
 import { Schnellstart } from "./Schnellstart.tsx";
 import { Abonutzung } from "./Abonutzung.tsx";
+import { MiniKnopf } from "./mini/Mini.tsx";
 import { ArchivHost } from "./archivieren.tsx";
 import { Pulspunkt, zustandGruppe, zustandWort } from "./design/zustand.tsx";
 import { uhrzeit } from "./format.ts";
@@ -202,6 +203,7 @@ function Rahmen() {
             <span>Keine Sitzung offen</span>
           )}
           <span className="ml-auto" />
+          {!handy && <MiniKnopf />}
           <button type="button" onClick={() => void standNeuLaden().catch(() => {})} title="Bestand jetzt neu einlesen"
             className="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 hover:bg-white/[0.05] hover:text-text handy:h-11">{handy ? <><RotateCw size={14} aria-hidden /><span className="sr-only">Neu einlesen, Stand</span>{uhrzeit(stand.erstellt)}</> : <>Stand {uhrzeit(stand.erstellt)} Uhr</>}</button>
         </header>
