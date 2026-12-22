@@ -18,11 +18,12 @@ import { SpannenFehler, planeFeldSetzen, wendeAn } from "./json-spanne.ts";
 import { isDeepStrictEqual } from "node:util";
 import { DIENST_NAME_MUSTER } from "../web/src/dienste-typen.ts";
 import type {
-  Dienst, DienstArt, DienstProjekt, DienstQuelle, DienstStatus, DienstStatusWert, DiensteAntwort, NeuerDienst,
+  Dienst, DienstArt, DienstProjekt, DienstQuelle, DienstStatus, DienstStatusWert, DiensteAntwort,
 } from "../web/src/dienste-typen.ts";
 
 export interface LaufErgebnis { code: number | null; stdout: string; stderr: string }
-export type ClaudeLauf = (args: string[], o: { stdin?: string; timeoutMs: number }) => Promise<LaufErgebnis>;
+// cwd: Startordner des Aufrufs (Vorgabe der HQ-Ordner); der Status von `claude mcp list` gilt immer nur für diesen Ordner
+export type ClaudeLauf = (args: string[], o: { stdin?: string; timeoutMs: number; cwd?: string }) => Promise<LaufErgebnis>;
 export interface DiensteErsatz {
   lauf?: ClaudeLauf;
   // Nur für Tests: läuft nach dem Schreiben der Temp-Datei, kurz vor der Prüfung auf fremde Änderungen
@@ -151,6 +152,7 @@ function ausEintrag(name: string, c: unknown, quelle: DienstQuelle, projekt: str
   const headers = istObjekt(c.headers) ? Object.keys(c.headers) : [];
   const env = istObjekt(c.env) ? Object.keys(c.env) : [];
   const hatToken = headers.length > 0 || env.some((k) => GEHEIM.test(k));
+  // Eigene Dienste prüft der Lauf im HQ-Ordner, projekteigene ein Lauf im Projektordner (statusMoeglich setzt liste())
   return { name, quelle, projekt, art, ziel, hatToken, entfernbar: quelle === "eigen", statusMoeglich: quelle === "eigen" };
 }
 
@@ -318,11 +320,11 @@ async function schalteProjekt(projekt: string, name: string, aktiv: boolean, ers
 
 // ---------- Aufruf von claude ----------
 
-async function echterLauf(args: string[], o: { stdin?: string; timeoutMs: number }): Promise<LaufErgebnis> {
+async function echterLauf(args: string[], o: { stdin?: string; timeoutMs: number; cwd?: string }): Promise<LaufErgebnis> {
   const kandidat = (await claudeKandidaten())[0];
   if (!kandidat) return { code: null, stdout: "", stderr: "claude wurde nicht gefunden" };
-  const cwd = wurzeln().hq;
-  await fs.mkdir(cwd, { recursive: true });
+  const cwd = o.cwd ?? wurzeln().hq;
+  if (!o.cwd) await fs.mkdir(cwd, { recursive: true });
   const env = { ...shellUmgebung(process.env), FORCE_COLOR: "0", NO_COLOR: "1" };
   return new Promise((fertig) => {
     let abgelaufen = false;
@@ -348,10 +350,59 @@ async function echterLauf(args: string[], o: { stdin?: string; timeoutMs: number
 
 // ---------- Routen ----------
 
+// ---------- Ablage des letzten Statuslaufs ----------
+
+interface StatusSatz { zeit: number; zeilen: Map<string, StatusZeile> }
+const STATUS_WERTE = new Set<string>(["verbunden", "anmeldung", "fehler", "wartet", "aus", "ungeprueft"]);
+
+// Lesen verzeiht: was nicht passt, fällt weg. In der Datei stehen nur Namen, Zustand und der schon bereinigte Kurztext.
+function satzAus(roh: unknown): StatusSatz | null {
+  if (!istObjekt(roh) || typeof roh.zeit !== "number" || !Number.isFinite(roh.zeit) || !Array.isArray(roh.zeilen)) return null;
+  const zeilen = new Map<string, StatusZeile>();
+  for (const z of roh.zeilen.slice(0, 500)) {
+    if (!istObjekt(z) || typeof z.name !== "string" || !z.name || z.name.length > 200 || typeof z.wert !== "string" || !STATUS_WERTE.has(z.wert)) continue;
+    zeilen.set(z.name, { name: z.name, wert: z.wert as DienstStatusWert, text: typeof z.text === "string" ? bereinige(z.text, [], 200) : null });
+  }
+  return { zeit: roh.zeit, zeilen };
+}
+async function leseAblage(datei: string): Promise<{ global: StatusSatz | null; projekte: Map<string, StatusSatz> }> {
+  const projekte = new Map<string, StatusSatz>();
+  try {
+    const j: unknown = JSON.parse((await fs.readFile(datei, "utf8")).replace(/^\uFEFF/, ""));
+    if (!istObjekt(j)) return { global: null, projekte };
+    if (istObjekt(j.projekte)) for (const [k, v] of Object.entries(j.projekte).slice(0, 200)) { const s = satzAus(v); if (s) projekte.set(normSchluessel(k), s); }
+    return { global: satzAus(j.global), projekte };
+  } catch { return { global: null, projekte }; }
+}
+async function schreibeAblage(datei: string, global: StatusSatz | null, projekte: Map<string, StatusSatz>) {
+  const roh = (s: StatusSatz) => ({ zeit: s.zeit, zeilen: [...s.zeilen.values()] });
+  const inhalt = { global: global ? roh(global) : null, projekte: Object.fromEntries([...projekte].map(([k, v]) => [k, roh(v)])) };
+  await fs.mkdir(path.dirname(datei), { recursive: true });
+  const tmp = `${datei}.hq-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(tmp, JSON.stringify(inhalt, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+    await fs.rename(tmp, datei);
+  } catch (e) { await fs.rm(tmp, { force: true }).catch(() => {}); throw e; }
+}
+
+// Höchstens so viele Projektläufe gleichzeitig: jeder baut echte Verbindungen zu allen Diensten auf
+const PROJEKTLAEUFE_GLEICHZEITIG = 2;
+
 export async function diensteRouten(app: FastifyInstance, o: { ersatz?: DiensteErsatz } = {}) {
   const lauf = o.ersatz?.lauf ?? echterLauf;
-  let statusDaten: { zeit: number; zeilen: Map<string, StatusZeile> } | null = null;
+  // Letzter Lauf im HQ-Ordner (eigene Dienste, Konnektoren) und je Projektordner (Dienste nur dieses Projekts).
+  // Beides liegt in dienste-status.json, damit der Stand einen Neustart übersteht.
+  let statusDaten: StatusSatz | null = null;
+  const projektStatus = new Map<string, StatusSatz>();
   let statusLauf: Promise<void> | null = null;
+  let fortschritt: { fertig: number; gesamt: number } | null = null;
+  const ablage = () => path.join(wurzeln().hq, "dienste-status.json");
+  {
+    const g = await leseAblage(ablage());
+    statusDaten = g.global;
+    for (const [k, v] of g.projekte) projektStatus.set(k, v);
+  }
+  const speichere = () => schreibeAblage(ablage(), statusDaten, projektStatus).catch(() => {});
 
   const fehler = (reply: FastifyReply, e: unknown) => {
     if (e instanceof DiensteFehler) return reply.code(e.status).send({ fehler: e.message });
@@ -384,10 +435,18 @@ export async function diensteRouten(app: FastifyInstance, o: { ersatz?: DiensteE
         }
       }
     }
+    // Projekte mit Servern aus einer .mcp.json, die dort noch nicht bestätigt sind: kein Statuslauf, er könnte fremde Befehle starten
+    const unbestaetigt = new Set<string>();
+    const bestaetigt = (nk: string, name: string) => istObjekt(j.projects) && Object.entries(j.projects).some(([k, v]) =>
+      normSchluessel(k) === nk && istObjekt(v) && (v.enableAllProjectMcpServers === true || alsListe(v.enabledMcpjsonServers).includes(name)));
     for (const p of projekte) {
       try {
         const d = JSON.parse(await fs.readFile(path.join(p.pfad, ".mcp.json"), "utf8"));
-        if (istObjekt(d) && istObjekt(d.mcpServers)) for (const [n, c] of Object.entries(d.mcpServers)) { const r = ausEintrag(n, c, "projektdatei", p.pfad); if (r) roh.push(r); }
+        if (istObjekt(d) && istObjekt(d.mcpServers)) for (const [n, c] of Object.entries(d.mcpServers)) {
+          const r = ausEintrag(n, c, "projektdatei", p.pfad);
+          if (r) roh.push(r);
+          if (!bestaetigt(normSchluessel(p.pfad), n)) unbestaetigt.add(normSchluessel(p.pfad));
+        }
       } catch {}
     }
 
@@ -396,13 +455,66 @@ export async function diensteRouten(app: FastifyInstance, o: { ersatz?: DiensteE
     if (statusDaten) for (const n of statusDaten.zeilen.keys()) if (/^claude\.ai /i.test(n)) konnektoren.set(n.toLowerCase(), n);
     for (const n of konnektoren.values()) roh.push({ name: n, quelle: "claude.ai", projekt: null, art: "http", ziel: "", hatToken: false, entfernbar: false, statusMoeglich: true });
 
+    // Projekte, die ~/.claude.json kennt: nur dort läuft ein Statuslauf, sonst entstünde ein Eintrag für einen nie geöffneten Ordner
+    const geoeffnet = new Set<string>();
+    if (istObjekt(j.projects)) for (const [k, v] of Object.entries(j.projects)) if (istObjekt(v)) geoeffnet.add(normSchluessel(k));
+
     const dienste: Dienst[] = roh.map((r) => {
-      // Der Lauf gilt nur für User-Scope und claude.ai (cwd ~/.claude-hq); "Disabled" bezieht sich auf diesen Ordner
+      const ausIn = [...(aus.get(r.name)?.values() ?? [])];
+      if (r.projekt !== null) {
+        // Dienst nur dieses Projekts: es zählt allein der Lauf in seinem Ordner, nie der Namensvetter aus dem HQ-Lauf.
+        // "Disabled" bezieht sich hier auf genau dieses Projekt und wird deshalb gezeigt.
+        // Nur in Ordnern, die HQ als Projekt kennt: ein Schlüssel aus ~/.claude.json allein ist kein Startordner
+        const nk = normSchluessel(r.projekt);
+        const wartet = unbestaetigt.has(nk);
+        const moeglich = geoeffnet.has(nk) && bekannt.has(nk) && !wartet;
+        const satz = moeglich ? projektStatus.get(normSchluessel(r.projekt)) : undefined;
+        const z = satz?.zeilen.get(r.name);
+        const status: DienstStatus = z && satz ? { wert: z.wert, text: z.text, zeit: satz.zeit } : { wert: "ungeprueft", text: null, zeit: satz?.zeit ?? null };
+        return { ...r, statusMoeglich: moeglich, statusSperre: wartet ? "freigabe" : null, ausIn, status };
+      }
+      // Der HQ-Lauf gilt für User-Scope und claude.ai (cwd ~/.claude-hq); "Disabled" bezieht sich auf diesen Ordner
       const z = !r.statusMoeglich ? undefined : statusDaten?.zeilen.get(r.name) ?? (r.quelle === "claude.ai" ? [...(statusDaten?.zeilen.values() ?? [])].find((x) => x.name.toLowerCase() === r.name.toLowerCase()) : undefined);
       const status: DienstStatus = z && statusDaten && z.wert !== "aus" ? { wert: z.wert, text: z.text, zeit: statusDaten.zeit } : { wert: "ungeprueft", text: null, zeit: z && statusDaten ? statusDaten.zeit : null };
-      return { ...r, ausIn: [...(aus.get(r.name)?.values() ?? [])], status };
+      return { ...r, ausIn, status };
     });
-    return { dienste, projekte, statusZeit: statusDaten?.zeit ?? null, statusLaeuft: statusLauf !== null, konfigFehler: kaputt ? NICHT_LESBAR : null };
+    return { dienste, projekte, statusZeit: statusDaten?.zeit ?? null, statusLaeuft: statusLauf !== null, statusFortschritt: fortschritt, konfigFehler: kaputt ? NICHT_LESBAR : null };
+  }
+
+  const alsSatz = (r: LaufErgebnis): StatusSatz | null => {
+    const zeilen = parseStatus(r.stdout);
+    if (!zeilen.length && r.code !== 0) return null;
+    return { zeit: Date.now(), zeilen: new Map(zeilen.map((z) => [z.name, { ...z, text: z.text ? bereinige(z.text, [], 200) : null }])) };
+  };
+
+  // Erst der Lauf im HQ-Ordner (scheitert er, scheitert die Prüfung), dann je Projekt mit eigenen Diensten einer in dessen Ordner.
+  // Ein gescheiterter Projektlauf lässt den alten Stand dieses Projekts stehen und hält die anderen nicht auf.
+  async function pruefeAlles() {
+    const r = await lauf(["mcp", "list"], { timeoutMs: 60_000 });
+    const satz = alsSatz(r);
+    if (!satz) throw new DiensteFehler(502, fehlMeldung("claude mcp list ist fehlgeschlagen", r.stderr));
+    statusDaten = satz;
+
+    const ordner = new Map<string, string>();
+    for (const d of (await liste()).dienste) if (d.projekt !== null && d.statusMoeglich) ordner.set(normSchluessel(d.projekt), d.projekt);
+    // Stände von Projekten, die keine eigenen Dienste mehr haben, fallen weg
+    for (const k of [...projektStatus.keys()]) if (!ordner.has(k)) projektStatus.delete(k);
+    const offen = [...ordner];
+    fortschritt = offen.length ? { fertig: 0, gesamt: offen.length } : null;
+    const arbeiter = async () => {
+      for (let n = offen.shift(); n; n = offen.shift()) {
+        const [schluessel, pfad] = n;
+        try {
+          if ((await fs.stat(pfad)).isDirectory()) {
+            const s = alsSatz(await lauf(["mcp", "list"], { timeoutMs: 60_000, cwd: pfad }));
+            if (s) projektStatus.set(schluessel, s);
+          }
+        } catch {}
+        if (fortschritt) fortschritt = { ...fortschritt, fertig: fortschritt.fertig + 1 };
+      }
+    };
+    try { await Promise.all(Array.from({ length: PROJEKTLAEUFE_GLEICHZEITIG }, arbeiter)); }
+    finally { fortschritt = null; await speichere(); }
   }
 
   app.get("/api/dienste", async (_req, reply) => {
@@ -413,13 +525,7 @@ export async function diensteRouten(app: FastifyInstance, o: { ersatz?: DiensteE
   app.post("/api/dienste/status", async (_req, reply) => {
     try {
       if (!statusLauf) {
-        const p: Promise<void> = lauf(["mcp", "list"], { timeoutMs: 60_000 })
-          .then((r) => {
-            const zeilen = parseStatus(r.stdout);
-            if (!zeilen.length && r.code !== 0) throw new DiensteFehler(502, fehlMeldung("claude mcp list ist fehlgeschlagen", r.stderr));
-            statusDaten = { zeit: Date.now(), zeilen: new Map(zeilen.map((z) => [z.name, { ...z, text: z.text ? bereinige(z.text, [], 200) : null }])) };
-          })
-          .finally(() => { if (statusLauf === p) statusLauf = null; });
+        const p: Promise<void> = pruefeAlles().finally(() => { if (statusLauf === p) statusLauf = null; });
         statusLauf = p;
       }
       await statusLauf;
@@ -438,6 +544,7 @@ export async function diensteRouten(app: FastifyInstance, o: { ersatz?: DiensteE
       const r = await lauf(["mcp", "add-json", neu.name, "-", "--scope", "user"], { stdin: JSON.stringify(neu.json), timeoutMs: 30_000 });
       if (r.code !== 0) throw new DiensteFehler(502, fehlMeldung("claude mcp add-json ist fehlgeschlagen", r.stderr || r.stdout, geheimnisse));
       statusDaten?.zeilen.delete(neu.name);
+      await speichere();
       return { ok: true };
     } catch (e) {
       if (e instanceof DiensteFehler) return reply.code(e.status).send({ fehler: bereinige(e.message, geheimnisse) });
@@ -455,6 +562,7 @@ export async function diensteRouten(app: FastifyInstance, o: { ersatz?: DiensteE
       const r = await lauf(["mcp", "remove", name, "--scope", "user"], { timeoutMs: 30_000 });
       if (r.code !== 0) throw new DiensteFehler(502, fehlMeldung("claude mcp remove ist fehlgeschlagen", r.stderr || r.stdout));
       statusDaten?.zeilen.delete(name);
+      await speichere();
       return { ok: true };
     } catch (e) { return fehler(reply, e); }
   });

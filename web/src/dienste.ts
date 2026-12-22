@@ -63,6 +63,20 @@ const REIHE: Record<DienstStatusWert, number> = { verbunden: 0, fehler: 1, warte
 export const nachStatus = (a: Dienst, b: Dienst) =>
   REIHE[a.status.wert] - REIHE[b.status.wert] || anzeigeName(a).localeCompare(anzeigeName(b), "de");
 
+// Gruppen der Ansicht nach Zustand statt Herkunft. Ein Konnektor ohne Anmeldung ist schlicht nicht eingerichtet;
+// braucht ein eigener Dienst eine Anmeldung, ist das etwas, worum man sich kümmern muss.
+export type DienstGruppe = "aufmerksamkeit" | "bereit" | "offen";
+export function gruppeVon(d: Pick<Dienst, "quelle" | "status">): DienstGruppe {
+  const w = d.status.wert;
+  if (w === "fehler" || w === "wartet") return "aufmerksamkeit";
+  if (w === "anmeldung") return d.quelle === "claude.ai" ? "offen" : "aufmerksamkeit";
+  return "bereit";
+}
+// Eigene vor Projektdiensten vor Konnektoren, darin nach Name
+const HERKUNFT_REIHE: Record<Dienst["quelle"], number> = { eigen: 0, lokal: 1, projektdatei: 1, "claude.ai": 2 };
+export const nachHerkunft = (a: Dienst, b: Dienst) =>
+  HERKUNFT_REIHE[a.quelle] - HERKUNFT_REIHE[b.quelle] || anzeigeName(a).localeCompare(anzeigeName(b), "de");
+
 export const STATUS_WORT: Record<DienstStatusWert, string> = {
   verbunden: "verbunden",
   anmeldung: "Anmeldung nötig",

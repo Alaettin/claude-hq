@@ -1,20 +1,25 @@
-// Dienste: eigene MCP-Server und claude.ai-Konnektoren mit Status, Anlegen, Entfernen und Schalter je Projekt.
-// Der Status kommt nur auf Knopfdruck (baut echte Verbindungen auf), nie beim Öffnen.
-import { useEffect, useMemo, useState } from "react";
+// Dienste: MCP-Server und claude.ai-Konnektoren. Links die Liste nach Zustand (braucht Aufmerksamkeit, bereit,
+// nicht eingerichtet), rechts der gewählte Dienst mit Status, Ziel, Schalter je Projekt und Entfernen.
+// Der Status baut echte Verbindungen auf und läuft nur auf Knopfdruck; das letzte Ergebnis bleibt über Neustarts stehen.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Check, ChevronDown, CircleDashed, CircleOff, ExternalLink, Hourglass, KeyRound, Loader2,
   Plug, Plus, RefreshCw, Search, Trash2, X,
 } from "lucide-react";
+import { useStand } from "../daten.ts";
 import { Ansichtskopf, Knopf, Leer, Marke, Paneel } from "../design/bausteine.tsx";
-import { uhrzeit } from "../format.ts";
+import { DetailBereich, zumDetail } from "../design/detail.tsx";
+import { Seiten, useSeiten } from "../design/seiten.tsx";
+import { uhrzeit, vor } from "../format.ts";
 import type { Dienst, DienstProjekt, DienstStatusWert } from "../dienste-typen.ts";
 import {
-  anzeigeName, diensteLaden, dienstAnlegen, dienstEntfernen, nachStatus, normPfad, projektSchalten, statusPruefen,
-  STATUS_WORT, useDienste, useKonfigFehler,
+  anzeigeName, diensteLaden, dienstAnlegen, dienstEntfernen, gruppeVon, nachHerkunft, normPfad, projektSchalten, statusPruefen,
+  STATUS_WORT, useDienste, useKonfigFehler, type DienstGruppe,
 } from "../dienste.ts";
 import { EntfernenFrage, NeuDialog } from "./DienstDialoge.tsx";
 
 const KONNEKTOREN_URL = "https://claude.ai/settings/connectors";
+const JE_SEITE = 20;
 
 const STATUS_STIL: Record<DienstStatusWert, { farbe: string; Icon: typeof Check }> = {
   verbunden: { farbe: "var(--color-gut)", Icon: Check },
@@ -38,16 +43,25 @@ function StatusMarke({ wert }: { wert: DienstStatusWert }) {
 const schluessel = (d: Dienst) => `${d.quelle}|${d.projekt ?? ""}|${d.name}`;
 const schalterSchluessel = (name: string, pfad: string) => `${name}\0${normPfad(pfad)}`;
 const ordner = (pfad: string) => pfad.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? pfad;
+const herkunft = (d: Dienst) =>
+  d.quelle === "eigen" ? "Eigener Dienst" : d.quelle === "claude.ai" ? "claude.ai" : `Nur in ${ordner(d.projekt ?? "")}`;
 
 type Meldung = { art: "ok" | "fehler"; text: string };
 
+const GRUPPEN: { id: DienstGruppe; titel: string; satz: string }[] = [
+  { id: "aufmerksamkeit", titel: "Braucht Aufmerksamkeit", satz: "Verbindung gescheitert, Freigabe offen oder Anmeldung für einen eigenen Dienst nötig." },
+  { id: "bereit", titel: "Bereit", satz: "Diese Dienste stehen Claude in neuen Sitzungen zur Verfügung." },
+  { id: "offen", titel: "Nicht eingerichtet", satz: "Konnektoren aus claude.ai, bei denen du nicht angemeldet bist. Claude kann sie erst nutzen, wenn du dich dort anmeldest." },
+];
+
 export function Dienste() {
+  const stand = useStand();
   const daten = useDienste();
   const konfigFehler = useKonfigFehler();
   const [ladefehler, setLadefehler] = useState<string | null>(null);
   const [suche, setSuche] = useState("");
-  const [offen, setOffen] = useState<Set<string>>(new Set());
-  const [anmeldungOffen, setAnmeldungOffen] = useState(false);
+  const [gewaehlt, setGewaehlt] = useState<string | null>(null);
+  const [offenAuf, setOffenAuf] = useState(false);
   const [pruefend, setPruefend] = useState(false);
   const [sekunden, setSekunden] = useState(0);
   const [meldung, setMeldung] = useState<Meldung | null>(null);
@@ -59,13 +73,13 @@ export function Dienste() {
   const laden = () => { setLadefehler(null); diensteLaden().catch((e: Error) => setLadefehler(e.message)); };
   useEffect(laden, []);
 
-  // Läuft ein Statuslauf schon (zum Beispiel in einem zweiten Fenster), nachladen bis er fertig ist
-  const fremderLauf = !!daten?.statusLaeuft && !pruefend;
+  // Läuft ein Statuslauf (hier oder in einem zweiten Fenster), nachladen: so wandert auch der Fortschritt mit
+  const laeuft = pruefend || !!daten?.statusLaeuft;
   useEffect(() => {
-    if (!fremderLauf) return;
+    if (!laeuft) return;
     const t = setInterval(() => { diensteLaden().catch(() => {}); }, 2500);
     return () => clearInterval(t);
-  }, [fremderLauf]);
+  }, [laeuft]);
 
   useEffect(() => {
     if (!pruefend) return;
@@ -81,7 +95,7 @@ export function Dienste() {
   }, [meldung]);
 
   const pruefen = async () => {
-    if (pruefend || daten?.statusLaeuft) return;
+    if (laeuft) return;
     setPruefend(true); setMeldung(null);
     try { await statusPruefen(); }
     catch (e) { setMeldung({ art: "fehler", text: `Der Status konnte nicht geprüft werden: ${(e as Error).message}` }); }
@@ -115,38 +129,29 @@ export function Dienste() {
     }
   };
 
-  const umschalten = (key: string) => setOffen((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
-
   const q = suche.trim().toLowerCase();
-  const alle = daten?.dienste ?? [];
+  const alle = useMemo(() => (daten?.dienste ?? []).toSorted(nachHerkunft), [daten]);
   const passt = (d: Dienst) => !q || anzeigeName(d).toLowerCase().includes(q) || d.name.toLowerCase().includes(q) || d.ziel.toLowerCase().includes(q);
-  const eigene = alle.filter((d) => d.quelle === "eigen" && passt(d)).sort((a, b) => a.name.localeCompare(b.name, "de"));
-  const projektweise = alle.filter((d) => (d.quelle === "lokal" || d.quelle === "projektdatei") && passt(d))
-    .sort((a, b) => a.name.localeCompare(b.name, "de"));
-  const konnektoren = alle.filter((d) => d.quelle === "claude.ai");
-  const geprueft = daten?.statusZeit != null;
-  const sichtbarKonn = konnektoren.filter(passt).sort(nachStatus);
-  const nichtAngemeldet = geprueft ? sichtbarKonn.filter((d) => d.status.wert === "anmeldung") : [];
-  const oben = geprueft ? sichtbarKonn.filter((d) => d.status.wert !== "anmeldung") : sichtbarKonn;
+  const sichtbar = alle.filter(passt);
+  const jeGruppe = (g: DienstGruppe) => sichtbar.filter((d) => gruppeVon(d) === g);
   const zaehle = (w: DienstStatusWert) => alle.filter((d) => d.status.wert === w).length;
-
-  const zeile = (d: Dienst) => (
-    <ZeileDienst key={schluessel(d)} d={d} projekte={daten?.projekte ?? []} offen={offen.has(schluessel(d))}
-      umschalten={() => umschalten(schluessel(d))} ueber={ueber} gesperrt={gesperrt}
-      schalte={(p, aktiv) => void schalteViele(d, [p], aktiv)} schalteAlle={(ziele, aktiv) => void schalteViele(d, ziele, aktiv)}
-      entfernen={() => setDialog(d)} />
-  );
+  const geprueft = daten?.statusZeit != null;
+  const nichtPruefbar = alle.filter((d) => !d.statusMoeglich).length;
+  // Offen ist der gewählte Dienst, sonst der erste sichtbare in der Reihenfolge der Gruppen (abgeleitet)
+  const erster = GRUPPEN.flatMap((g) => jeGruppe(g.id))[0] ?? null;
+  const offen = sichtbar.find((d) => schluessel(d) === gewaehlt) ?? erster;
+  const f = daten?.statusFortschritt;
 
   return (
     <>
       <Ansichtskopf
         titel="Dienste"
-        unter="MCP-Server und Konnektoren, die Claude in deinen Sitzungen nutzen kann. Je Projekt lassen sie sich an- und ausschalten."
+        unter="MCP-Server und Konnektoren, die Claude in deinen Sitzungen nutzen kann. Wähle links einen Dienst, rechts stehen Status, Ziel und in welchen Projekten er an ist."
         rechts={
           <>
-            <Knopf onClick={() => void pruefen()} aria-disabled={pruefend || !!daten?.statusLaeuft} aria-busy={pruefend} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45">
-              {pruefend || daten?.statusLaeuft ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <RefreshCw size={15} aria-hidden />}
-              {pruefend || daten?.statusLaeuft ? "Prüfe …" : "Status prüfen"}
+            <Knopf onClick={() => void pruefen()} aria-disabled={laeuft} aria-busy={laeuft} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45">
+              {laeuft ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <RefreshCw size={15} aria-hidden />}
+              {laeuft ? "Prüfe …" : "Status prüfen"}
             </Knopf>
             <Knopf art="haupt" onClick={() => setDialog("neu")} disabled={!daten}><Plus size={16} aria-hidden />Dienst hinzufügen</Knopf>
           </>
@@ -168,20 +173,21 @@ export function Dienste() {
         <>
           {konfigFehler && <KonfigHinweis text={konfigFehler} neuLaden={laden} dazu />}
           <div className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-3" role="status" aria-live="polite">
-            <p className="text-[13.5px] text-leise">
-              {pruefend || daten.statusLaeuft ? (
+            <p className="max-w-[80ch] text-[13.5px] text-leise">
+              {laeuft ? (
                 <span className="flex items-center gap-2 text-text">
                   <Loader2 size={14} className="animate-spin text-glut" aria-hidden />
-                  Prüfe {alle.length} Dienste{pruefend ? `, seit ${sekunden} s` : ""}. Das dauert bis zu 30 Sekunden.
+                  {f ? `Prüfe die Dienste einzelner Projekte, ${f.fertig} von ${f.gesamt} fertig` : `Prüfe ${alle.length} Dienste`}{pruefend ? `, seit ${sekunden} s` : ""}. Das dauert rund eine halbe Minute, mit Diensten in einzelnen Projekten länger.
                 </span>
               ) : geprueft ? (
                 <>
-                  <span className="text-text">Geprüft um {uhrzeit(daten.statusZeit!)} Uhr.</span>{" "}
-                  {zaehle("verbunden")} verbunden{zaehle("anmeldung") > 0 && `, ${zaehle("anmeldung")} mit Anmeldung nötig`}
+                  <span className="text-text">Zuletzt geprüft {vor(daten.statusZeit!, stand.erstellt)}, um {uhrzeit(daten.statusZeit!)} Uhr.</span>{" "}
+                  {zaehle("verbunden")} verbunden{zaehle("anmeldung") > 0 && `, ${zaehle("anmeldung")} ohne Anmeldung`}
                   {zaehle("fehler") > 0 && `, ${zaehle("fehler")} mit Fehler`}.
+                  {nichtPruefbar > 0 && ` ${nichtPruefbar} ${nichtPruefbar === 1 ? "Dienst liegt" : "Dienste liegen"} in einem Projekt, das noch nie mit Claude geöffnet wurde, und ${nichtPruefbar === 1 ? "bleibt" : "bleiben"} ungeprüft.`}
                 </>
               ) : (
-                "Noch nicht geprüft. „Status prüfen“ baut echte Verbindungen zu allen Diensten auf und dauert bis zu 30 Sekunden."
+                "Noch nie geprüft. „Status prüfen“ baut echte Verbindungen zu allen Diensten auf und dauert rund eine halbe Minute, mit Diensten in einzelnen Projekten länger. Das Ergebnis bleibt stehen, bis du erneut prüfst."
               )}
             </p>
             <label className="ml-auto flex h-9 w-full items-center gap-2 rounded-full border border-linie bg-black/15 px-3.5 focus-within:border-glut/50 sm:w-72">
@@ -191,51 +197,30 @@ export function Dienste() {
             </label>
           </div>
 
-          <div className="space-y-5">
-            <Paneel titel="Eigene" id="gruppe-eigene" innen="px-2 pt-2 pb-2"
-              rechts={<span className="zahl">{eigene.length === 0 && q ? "keine Treffer" : `${eigene.length} ${eigene.length === 1 ? "Dienst" : "Dienste"}`}</span>}>
-              {eigene.length === 0 ? (
-                <Leer>{q ? "Kein eigener Dienst passt zur Suche." : "Noch keine eigenen Dienste. Mit „Dienst hinzufügen“ legst du einen an."}</Leer>
-              ) : <ul className="divide-y divide-linie">{eigene.map(zeile)}</ul>}
-            </Paneel>
-
-            {projektweise.length > 0 && (
-              <Paneel titel="Nur in einzelnen Projekten" id="gruppe-projekt" innen="px-2 pt-2 pb-2"
-                rechts={<span className="zahl">{projektweise.length}</span>}>
-                <p className="px-3 pb-2 text-[13px] text-leise">Diese Einträge stehen in einem Projekt oder dessen .mcp.json. Sie lassen sich hier nur ansehen, nicht ändern.</p>
-                <ul className="divide-y divide-linie">{projektweise.map(zeile)}</ul>
-              </Paneel>
-            )}
-
-            <Paneel titel="claude.ai" id="gruppe-konn" innen="px-2 pt-2 pb-2"
-              rechts={
-                <a href={KONNEKTOREN_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-glut hover:underline">
-                  Im claude.ai-Konto verwalten<ExternalLink size={13} aria-hidden />
-                </a>
-              }>
-              <p className="px-3 pb-2 text-[13px] text-leise">
-                Konnektoren aus deinem claude.ai-Konto. Anmelden, hinzufügen und entfernen geht nur dort, hier siehst du den Status und schaltest sie je Projekt.
-              </p>
-              {sichtbarKonn.length === 0 ? (
-                <Leer>{q ? "Kein Konnektor passt zur Suche." : "Aus deinem claude.ai-Konto wurden noch keine Konnektoren gefunden."}</Leer>
-              ) : (
-                <>
-                  <ul className="divide-y divide-linie">{oben.map(zeile)}</ul>
-                  {nichtAngemeldet.length > 0 && (
-                    <div className="mt-1 border-t border-linie">
-                      <button type="button" aria-expanded={anmeldungOffen || !!q} aria-controls="liste-anmeldung" disabled={!!q}
-                        onClick={() => setAnmeldungOffen((o) => !o)}
-                        className="flex h-11 w-full items-center gap-2 rounded-[10px] px-3 text-[13.5px] text-leise transition-colors hover:bg-white/[0.04] hover:text-text">
-                        <ChevronDown size={16} className={`transition-transform ${anmeldungOffen || q ? "" : "-rotate-90"}`} aria-hidden />
-                        <KeyRound size={14} className="text-warn" aria-hidden />
-                        {nichtAngemeldet.length} nicht angemeldet
-                      </button>
-                      {(anmeldungOffen || !!q) && <ul id="liste-anmeldung" className="divide-y divide-linie">{nichtAngemeldet.map(zeile)}</ul>}
-                    </div>
-                  )}
-                </>
+          <div className="grid items-start gap-5 handy:grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+            <div className="min-w-0 space-y-5">
+              {sichtbar.length === 0 && (
+                <div className="glas"><Leer>{q ? "Kein Dienst passt zur Suche." : "Noch keine Dienste. Mit „Dienst hinzufügen“ legst du einen an."}</Leer></div>
               )}
-            </Paneel>
+              {GRUPPEN.map((g) => {
+                const liste = jeGruppe(g.id);
+                if (liste.length === 0) return null;
+                // Nicht Eingerichtetes bleibt zu, bis man es öffnet; ein Suchtreffer oder die Auswahl darin öffnet es
+                const zu = g.id === "offen" && !offenAuf && !q && !(offen && gruppeVon(offen) === "offen" && gewaehlt !== null);
+                return (
+                  <Gruppe key={g.id} id={g.id} titel={g.titel} satz={g.satz} liste={liste} schluesselSeite={q} offen={offen ? schluessel(offen) : null}
+                    zu={zu} umschalten={g.id === "offen" ? () => setOffenAuf((o) => !o) : undefined} waehle={setGewaehlt} />
+                );
+              })}
+            </div>
+
+            <DetailBereich className="min-w-0 xl:sticky xl:top-16 xl:self-start">
+              {offen ? (
+                <Detail key={schluessel(offen)} d={offen} jetzt={stand.erstellt} projekte={daten.projekte} ueber={ueber} gesperrt={gesperrt} laeuft={laeuft}
+                  pruefen={() => void pruefen()} schalte={(p, aktiv) => void schalteViele(offen, [p], aktiv)}
+                  schalteAlle={(ziele, aktiv) => void schalteViele(offen, ziele, aktiv)} entfernen={() => setDialog(offen)} />
+              ) : <Paneel><Leer>Wähle links einen Dienst.</Leer></Paneel>}
+            </DetailBereich>
           </div>
         </>
       )}
@@ -246,7 +231,7 @@ export function Dienste() {
       )}
       {dialog && dialog !== "neu" && (
         <EntfernenFrage dienst={dialog} abbrechen={() => setDialog(null)}
-          bestaetigen={async () => { await dienstEntfernen(dialog.name); setDialog(null); setMeldung({ art: "ok", text: `„${dialog.name}“ wurde entfernt.` }); }} />
+          bestaetigen={async () => { await dienstEntfernen(dialog.name); setDialog(null); setGewaehlt(null); setMeldung({ art: "ok", text: `„${dialog.name}“ wurde entfernt.` }); }} />
       )}
 
       {meldung && (
@@ -276,58 +261,145 @@ function KonfigHinweis({ text, neuLaden, dazu }: { text: string; neuLaden: () =>
   );
 }
 
-function ZeileDienst({ d, projekte, offen, umschalten, ueber, gesperrt, schalte, schalteAlle, entfernen }: {
-  d: Dienst; projekte: DienstProjekt[]; offen: boolean; umschalten: () => void;
-  ueber: Record<string, boolean>; gesperrt: Set<string>;
+// ---------- Liste ----------
+
+function Gruppe({ id, titel, satz, liste, schluesselSeite, offen, zu, umschalten, waehle }: {
+  id: DienstGruppe; titel: string; satz: string; liste: Dienst[]; schluesselSeite: string; offen: string | null;
+  zu: boolean; umschalten?: () => void; waehle: (schluessel: string) => void;
+}) {
+  const blatt = useSeiten(liste, JE_SEITE, schluesselSeite);
+  const kopf = <>{titel}<span className="zahl ml-2 text-[13px] font-normal text-leise">{liste.length}</span></>;
+  return (
+    <Paneel id={`gruppe-${id}`} innen="px-2 pt-1 pb-3"
+      titel={umschalten ? (
+        <button type="button" onClick={umschalten} aria-expanded={!zu} aria-controls={`liste-${id}`} className="-ml-1 flex items-center gap-1.5 rounded-[8px] px-1 hover:text-glut">
+          <ChevronDown size={16} className={`text-leise transition-transform ${zu ? "-rotate-90" : ""}`} aria-hidden />{kopf}
+        </button>
+      ) : kopf}>
+      <p className="px-3 pb-2 text-[12.5px] text-leise">{satz}</p>
+      {!zu && (
+        <>
+          <ul id={`liste-${id}`}>
+            {blatt.eintraege.map((d) => {
+              const k = schluessel(d);
+              const an = k === offen;
+              const { farbe, Icon } = STATUS_STIL[d.status.wert];
+              const n = d.ausIn.length;
+              return (
+                <li key={k}>
+                  <button type="button" onClick={() => { waehle(k); zumDetail(); }} aria-pressed={an}
+                    className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-[12px] border px-3 py-2.5 text-left transition-colors ${
+                      an ? "border-glut/40 bg-glut/[0.06]" : "border-transparent hover:bg-white/[0.03]"}`}>
+                    <Icon size={15} strokeWidth={2.2} style={{ color: farbe }} aria-label={STATUS_WORT[d.status.wert]} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[14px] font-medium text-text">{anzeigeName(d)}</span>
+                      <span className="block truncate text-[12.5px] text-leise">{herkunft(d)}{n > 0 && <span className="text-warn">, aus in {n} {n === 1 ? "Projekt" : "Projekten"}</span>}</span>
+                    </span>
+                    <span className="text-[12.5px] whitespace-nowrap" style={{ color: farbe }}>{STATUS_WORT[d.status.wert]}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <Seiten s={blatt} label={`Seiten: ${titel}`} className="mt-2 px-3" />
+        </>
+      )}
+    </Paneel>
+  );
+}
+
+// ---------- Detail ----------
+
+function Abschnitt({ titel, children }: { titel: string; children: ReactNode }) {
+  return (
+    <section className="border-t border-linie px-5 py-4">
+      <h3 className="mb-2 text-[13px] font-medium text-text">{titel}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Detail({ d, jetzt, projekte, ueber, gesperrt, laeuft, pruefen, schalte, schalteAlle, entfernen }: {
+  d: Dienst; jetzt: number; projekte: DienstProjekt[]; ueber: Record<string, boolean>; gesperrt: Set<string>; laeuft: boolean; pruefen: () => void;
   schalte: (p: DienstProjekt, aktiv: boolean) => void; schalteAlle: (ziele: DienstProjekt[], aktiv: boolean) => void; entfernen: () => void;
 }) {
   const kannSchalten = d.quelle === "eigen" || d.quelle === "claude.ai";
-  const n = d.ausIn.length;
   const artWort = d.art === "stdio" ? "Befehl" : d.art === "sse" ? "SSE" : "HTTP";
-  const panelId = `projekte-${schluessel(d).replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  const w = d.status.wert;
   return (
-    <li>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] px-3 py-3">
-        <div className="min-w-[220px] flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Plug size={14} className="shrink-0 text-still" aria-hidden />
-            <span className="text-[14.5px] font-medium text-text">{anzeigeName(d)}</span>
-            {d.quelle !== "claude.ai" && <Marke>{artWort}</Marke>}
-            {d.hatToken && <Marke><KeyRound size={11} aria-hidden />mit Token</Marke>}
-            {(d.quelle === "lokal" || d.quelle === "projektdatei") && d.projekt && (
-              <Marke farbe="#c7b8ff">{d.quelle === "lokal" ? "Lokal" : "Projektdatei"}: {ordner(d.projekt)}</Marke>
-            )}
-          </div>
-          {d.ziel && <p className="mt-0.5 truncate pl-[22px] font-mono text-[12.5px] text-still" title={d.ziel}>{d.ziel}</p>}
-          {d.status.wert === "fehler" && d.status.text && (
-            <p className="mt-0.5 line-clamp-2 pl-[22px] text-[12.5px] text-alarm" title={d.status.text}>{d.status.text}</p>
+    <Paneel innen="p-0">
+      <header className="px-5 pt-5 pb-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Plug size={16} className="shrink-0 text-still" aria-hidden />
+          <h2 className="mr-1 text-[19px] leading-snug font-semibold text-text">{anzeigeName(d)}</h2>
+          <Marke farbe={d.quelle === "eigen" ? "var(--color-glut)" : d.quelle === "claude.ai" ? "var(--color-leise)" : "#c7b8ff"}>{herkunft(d)}</Marke>
+          {d.quelle !== "claude.ai" && <Marke>{artWort}</Marke>}
+          {d.hatToken && <Marke><KeyRound size={11} aria-hidden />mit Token</Marke>}
+        </div>
+        {d.ziel && <p className="mt-2 font-mono text-[12.5px] break-all text-still">{d.ziel}</p>}
+      </header>
+
+      <Abschnitt titel="Status">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <StatusMarke wert={w} />
+          <span className="text-[13px] text-leise">
+            {d.statusSperre === "freigabe" ? "In diesem Projekt warten Dienste aus der .mcp.json auf deine Freigabe. Bis dahin prüft HQ dort nichts, weil der Lauf ihre Befehle starten könnte."
+              : !d.statusMoeglich ? "Das Projekt wurde noch nie mit Claude geöffnet oder liegt außerhalb der eingestellten Projektordner, deshalb lässt sich der Dienst von hier nicht prüfen."
+              : d.status.zeit ? `geprüft ${vor(d.status.zeit, jetzt)}`
+              : "noch nie geprüft"}
+          </span>
+          {d.statusMoeglich && (
+            <Knopf klein art="rand" onClick={pruefen} aria-disabled={laeuft} aria-busy={laeuft} className="ml-auto aria-disabled:cursor-not-allowed aria-disabled:opacity-45">
+              {laeuft ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <RefreshCw size={14} aria-hidden />}{laeuft ? "Prüfe …" : "Jetzt prüfen"}
+            </Knopf>
           )}
         </div>
+        {w === "fehler" && d.status.text && <p className="mt-2 text-[13px] text-alarm">{d.status.text}</p>}
+        {w === "anmeldung" && (
+          <p className="mt-2 text-[13px] text-leise">
+            {d.quelle === "claude.ai"
+              ? <>Die Anmeldung geht nur im claude.ai-Konto, HQ kann sie nicht auslösen. Danach hier erneut prüfen.{" "}
+                  <a href={KONNEKTOREN_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-glut hover:underline">Im claude.ai-Konto anmelden<ExternalLink size={12} aria-hidden /></a></>
+              : "Starte Claude in einem Projekt und melde den Dienst dort mit /mcp an. Danach hier erneut prüfen."}
+          </p>
+        )}
+        {w === "wartet" && <p className="mt-2 text-[13px] text-leise">Der Dienst kommt aus einer .mcp.json und wartet auf deine Freigabe. Starte Claude in dem Projekt und bestätige ihn dort.</p>}
+        {w === "aus" && <p className="mt-2 text-[13px] text-leise">Der Dienst ist in diesem Projekt abgeschaltet.</p>}
+        {w === "ungeprueft" && d.status.zeit && d.statusMoeglich && (
+          <p className="mt-2 text-[13px] text-leise">Der letzte Lauf hat zu diesem Dienst keine Auskunft geliefert.</p>
+        )}
+      </Abschnitt>
 
-        <div className="flex items-center gap-4">
-          <div className="w-[10.5rem]">
-            {d.statusMoeglich ? <StatusMarke wert={d.status.wert} /> : <span className="text-[12.5px] leading-tight text-still">Nur im Projekt prüfbar</span>}
-          </div>
-          {kannSchalten ? (
-            <button type="button" onClick={umschalten} aria-expanded={offen} aria-controls={panelId}
-              aria-label={`In welchen Projekten ist ${anzeigeName(d)} an?`}
-              className={`flex h-8 w-[10.5rem] items-center justify-between gap-2 rounded-full border px-3 text-[13px] transition-colors hover:border-linie-stark hover:text-text ${
-                offen ? "border-glut/40 text-text" : "border-linie"} ${n > 0 ? "text-warn" : "text-leise"}`}>
-              <span className="truncate">{n === 0 ? "in allen an" : `aus in ${n} ${n === 1 ? "Projekt" : "Projekten"}`}</span>
-              <ChevronDown size={14} className={`shrink-0 transition-transform ${offen ? "rotate-180" : ""}`} aria-hidden />
-            </button>
-          ) : <div className="w-[10.5rem]" aria-hidden />}
-          <div className="w-9">
-            {d.entfernbar && (
-              <Knopf art="leise" klein onClick={entfernen} aria-label={`${d.name} entfernen`} title="Entfernen" className="w-9 px-0 hover:text-alarm [&_svg]:shrink-0"><Trash2 size={15} aria-hidden /></Knopf>
-            )}
-          </div>
-        </div>
-      </div>
-      {offen && kannSchalten && (
-        <ProjektListe id={panelId} d={d} projekte={projekte} ueber={ueber} gesperrt={gesperrt} schalte={schalte} schalteAlle={schalteAlle} />
+      {kannSchalten ? (
+        <Abschnitt titel="In welchen Projekten ist der Dienst an?">
+          <ProjektListe d={d} projekte={projekte} ueber={ueber} gesperrt={gesperrt} schalte={schalte} schalteAlle={schalteAlle} />
+        </Abschnitt>
+      ) : (
+        <Abschnitt titel="Gilt nur in einem Projekt">
+          <p className="text-[13px] text-leise">
+            Der Eintrag steht {d.quelle === "lokal" ? "in den lokalen Einstellungen des Projekts" : "in der .mcp.json des Projekts"}{" "}
+            <span className="font-mono text-text" title={d.projekt ?? undefined}>{ordner(d.projekt ?? "")}</span>. Er lässt sich hier ansehen und prüfen, ändern geht in dem Projekt mit „claude mcp“.
+          </p>
+        </Abschnitt>
       )}
-    </li>
+
+      {d.quelle === "claude.ai" && (
+        <Abschnitt titel="Verwalten">
+          <p className="text-[13px] text-leise">
+            Hinzufügen, anmelden und entfernen geht nur im claude.ai-Konto.{" "}
+            <a href={KONNEKTOREN_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-glut hover:underline">Konnektoren öffnen<ExternalLink size={12} aria-hidden /></a>
+          </p>
+        </Abschnitt>
+      )}
+      {d.entfernbar && (
+        <Abschnitt titel="Entfernen">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="min-w-0 flex-1 basis-56 text-[13px] text-leise">Nimmt den Dienst aus allen Projekten. Laufende Sitzungen behalten ihn bis zum Neustart.</p>
+            <Knopf klein art="rand" onClick={entfernen} aria-label={`${d.name} entfernen`} className="hover:border-alarm/60 hover:text-alarm"><Trash2 size={14} aria-hidden />Entfernen</Knopf>
+          </div>
+        </Abschnitt>
+      )}
+    </Paneel>
   );
 }
 
@@ -345,8 +417,8 @@ function Schalter({ an, gemischt, gesperrt, beschriftung, onChange, warten }: {
   );
 }
 
-function ProjektListe({ id, d, projekte, ueber, gesperrt, schalte, schalteAlle }: {
-  id: string; d: Dienst; projekte: DienstProjekt[]; ueber: Record<string, boolean>; gesperrt: Set<string>;
+function ProjektListe({ d, projekte, ueber, gesperrt, schalte, schalteAlle }: {
+  d: Dienst; projekte: DienstProjekt[]; ueber: Record<string, boolean>; gesperrt: Set<string>;
   schalte: (p: DienstProjekt, aktiv: boolean) => void; schalteAlle: (ziele: DienstProjekt[], aktiv: boolean) => void;
 }) {
   const [suche, setSuche] = useState("");
@@ -361,23 +433,28 @@ function ProjektListe({ id, d, projekte, ueber, gesperrt, schalte, schalteAlle }
   const anZahl = frei.filter(an).length;
   const q = suche.trim().toLowerCase();
   const trifft = (p: DienstProjekt) => !q || p.name.toLowerCase().includes(q);
-  const treffer = frei.filter(trifft);
+  // Feste Reihenfolge: nach dem Schalterstand sortiert spränge eine eben geschaltete Zeile auf eine andere Seite
+  const treffer = frei.filter(trifft).toSorted((a, b) => a.name.localeCompare(b.name, "de"));
   const trefferUngeoeffnet = ungeoeffnet.filter(trifft);
+  const blatt = useSeiten(treffer, JE_SEITE, q);
+  const blattUngeoeffnet = useSeiten(trefferUngeoeffnet, JE_SEITE, q);
   // Bei Treffer in der eingeklappten Gruppe wird sie geöffnet
   const ungeoeffnetZeigen = ungeoeffnetOffen || (!!q && trefferUngeoeffnet.length > 0);
   const allesWartet = frei.some(wartet);
   const ziele = (aktiv: boolean) => frei.filter((p) => an(p) !== aktiv);
-  const ungeoeffnetId = `${id}-ungeoeffnet`;
+  const ungeoeffnetId = `ungeoeffnet-${d.name.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 
   return (
-    <div id={id} role="group" aria-label={`In welchen Projekten ist ${anzeigeName(d)} an?`} className="mx-3 mb-3 rounded-[14px] border border-linie bg-black/20 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13px] text-leise">
-          <span className="font-medium text-text">In welchen Projekten?</span>{" "}
-          Laufende Sitzungen sehen die Änderung erst nach einem Neustart der Sitzung.
-        </p>
+    <div role="group" aria-label={`In welchen Projekten ist ${anzeigeName(d)} an?`}>
+      <p className="text-[13px] text-leise">Laufende Sitzungen sehen eine Änderung erst nach einem Neustart der Sitzung.</p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-3 border-b border-linie pb-3">
+        <Schalter an={frei.length > 0 && anZahl === frei.length} gemischt={anZahl > 0 && anZahl < frei.length} warten={allesWartet} gesperrt={frei.length === 0}
+          beschriftung={`${anzeigeName(d)} in allen Projekten an`} onChange={() => schalteAlle(ziele(anZahl < frei.length), anZahl < frei.length)} />
+        <span className="text-[13.5px] text-text">In allen an</span>
+        <span className="zahl text-[12.5px] text-leise">{anZahl} von {frei.length} an</span>
         {projekte.length > 8 && (
-          <label className="flex h-8 w-full items-center gap-2 rounded-full border border-linie bg-black/15 px-3 focus-within:border-glut/50 sm:w-56">
+          <label className="ml-auto flex h-8 w-full items-center gap-2 rounded-full border border-linie bg-black/15 px-3 focus-within:border-glut/50 sm:w-56">
             <Search size={14} className="text-leise" aria-hidden />
             <input value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Projekt suchen" aria-label="Projekte durchsuchen" autoComplete="off"
               className="feld h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none focus-visible:outline-none placeholder:text-still" />
@@ -385,24 +462,20 @@ function ProjektListe({ id, d, projekte, ueber, gesperrt, schalte, schalteAlle }
         )}
       </div>
 
-      <div className="mt-3 flex items-center gap-3 border-b border-linie pb-3">
-        <Schalter an={frei.length > 0 && anZahl === frei.length} gemischt={anZahl > 0 && anZahl < frei.length} warten={allesWartet} gesperrt={frei.length === 0}
-          beschriftung={`${anzeigeName(d)} in allen Projekten an`} onChange={() => schalteAlle(ziele(anZahl < frei.length), anZahl < frei.length)} />
-        <span className="text-[13.5px] text-text">In allen an</span>
-        <span className="zahl text-[12.5px] text-leise">{anZahl} von {frei.length} an</span>
-      </div>
-
       {treffer.length === 0 ? (
         !(q && trefferUngeoeffnet.length > 0) && <p className="py-4 text-center text-[13px] text-leise">{q ? "Kein Projekt passt zur Suche." : "Noch kein Projekt ist schaltbar."}</p>
       ) : (
-        <ul className="mt-2 grid max-h-[340px] grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-x-6 overflow-y-auto pr-1">
-          {treffer.map((p) => (
-            <li key={p.pfad} className="flex min-w-0 items-center gap-3 py-1.5">
-              <Schalter an={an(p)} warten={wartet(p)} beschriftung={`${anzeigeName(d)} in ${p.name}`} onChange={() => schalte(p, !an(p))} />
-              <span className="min-w-0 flex-1 truncate text-[13.5px] text-text" title={p.pfad}>{p.name}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-6">
+            {blatt.eintraege.map((p) => (
+              <li key={p.pfad} className="flex min-w-0 items-center gap-3 py-1.5">
+                <Schalter an={an(p)} warten={wartet(p)} beschriftung={`${anzeigeName(d)} in ${p.name}`} onChange={() => schalte(p, !an(p))} />
+                <span className="min-w-0 flex-1 truncate text-[13.5px] text-text" title={p.pfad}>{p.name}</span>
+              </li>
+            ))}
+          </ul>
+          <Seiten s={blatt} label="Seiten der Projekte" className="mt-2" />
+        </>
       )}
 
       {ungeoeffnet.length > 0 && (
@@ -419,11 +492,14 @@ function ProjektListe({ id, d, projekte, ueber, gesperrt, schalte, schalteAlle }
                 Dort gilt der Dienst, bis das Projekt einmal mit Claude geöffnet wurde. Danach lässt er sich hier schalten.
               </p>
               {trefferUngeoeffnet.length === 0 ? <p className="py-2 text-[13px] text-leise">Kein Projekt passt zur Suche.</p> : (
-                <ul className="grid max-h-[240px] grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-x-6 overflow-y-auto pr-1">
-                  {trefferUngeoeffnet.map((p) => (
-                    <li key={p.pfad} className="min-w-0 py-1 text-[13px] text-still"><span className="block truncate" title={p.pfad}>{p.name}</span></li>
-                  ))}
-                </ul>
+                <>
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-6">
+                    {blattUngeoeffnet.eintraege.map((p) => (
+                      <li key={p.pfad} className="min-w-0 py-1 text-[13px] text-still"><span className="block truncate" title={p.pfad}>{p.name}</span></li>
+                    ))}
+                  </ul>
+                  <Seiten s={blattUngeoeffnet} label="Seiten der ungeöffneten Projekte" className="mt-2" />
+                </>
               )}
             </div>
           )}

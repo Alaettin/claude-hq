@@ -195,19 +195,92 @@ describe("Lesen", () => {
   });
   it("Statuslauf: ein gemeinsamer Lauf, Ergebnis im Zwischenspeicher", async () => {
     await schreibeGrund();
-    let laeufe = 0;
-    ersatz = async () => {
-      laeufe++;
+    const orte: (string | undefined)[] = [];
+    ersatz = async (_a, o) => {
+      orte.push(o.cwd);
       await new Promise((r) => setTimeout(r, 50));
       return { code: 0, stdout: "Checking MCP server health…\nclaude.ai Slack: https://mcp.slack.com/mcp - ! Needs authentication\neigener: https://mcp.example.org/mcp - ✔ Connected\n", stderr: "" };
     };
     const [x, y] = await Promise.all([abfrage("POST", "/api/dienste/status"), abfrage("POST", "/api/dienste/status")]);
-    expect(laeufe).toBe(1);
+    // Ein Lauf im HQ-Ordner, einer im Projekt mit eigenem Dienst (nurHier); der zweite Aufruf hängt sich an
+    expect(orte).toEqual([undefined, projektPfad()]);
     for (const r of [x, y]) expect(r.statusCode).toBe(200);
     const a = (await abfrage("GET", "/api/dienste")).json() as DiensteAntwort;
     expect(a.dienste.find((d) => d.name === "claude.ai Slack")!.status.wert).toBe("anmeldung");
     expect(a.dienste.find((d) => d.name === "eigener")!.status).toMatchObject({ wert: "verbunden" });
     expect(a.statusZeit).not.toBeNull();
+    expect(a.statusLaeuft).toBe(false);
+    expect(a.statusFortschritt).toBeNull();
+  });
+  it("der letzte Statuslauf übersteht einen Neustart", async () => {
+    await schreibeGrund();
+    ersatz = async (_a, o) => ({ code: 0, stderr: "", stdout: o.cwd ? "nurHier: https://lokal.example.org/x - ✘ Failed to connect\n" : "eigener: https://mcp.example.org/mcp - ✔ Connected\n" });
+    const vorher = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    const ablage = path.join(w.home, ".claude-hq", "dienste-status.json");
+    expect(await fs.readFile(ablage, "utf8")).not.toMatch(/Bearer|queryGeheim|argGeheim/);
+    await s.app.close();
+    ersatz = async () => { throw new Error("Nach dem Neustart darf kein Lauf starten"); };
+    s = await baueServer({ port: 3250, token: TOKEN, devPorts: [], dienste: { lauf: (a, o) => ersatz(a, o) } });
+    const a = (await abfrage("GET", "/api/dienste")).json() as DiensteAntwort;
+    expect(a.statusZeit).toBe(vorher.statusZeit);
+    expect(a.dienste.find((d) => d.name === "eigener")!.status).toMatchObject({ wert: "verbunden", zeit: vorher.statusZeit });
+    expect(a.dienste.find((d) => d.name === "nurHier")!.status).toMatchObject({ wert: "fehler", text: "Verbindung fehlgeschlagen" });
+  });
+  it("kaputte oder fremde Statusablage: kein Status, kein Absturz", async () => {
+    await schreibeGrund();
+    const ablage = path.join(w.home, ".claude-hq", "dienste-status.json");
+    for (const roh of ["{ kaputt", "[]", JSON.stringify({ global: { zeit: "x", zeilen: [{ name: "eigener", wert: "verbunden" }] } }), JSON.stringify({ global: { zeit: 5, zeilen: "eigener" } }), JSON.stringify({ global: { zeit: 5, zeilen: [{ name: "eigener", wert: "erfunden" }, 7, { name: "", wert: "verbunden" }] }, projekte: 3 })]) {
+      await s.app.close();
+      await fs.mkdir(path.dirname(ablage), { recursive: true });
+      await fs.writeFile(ablage, roh);
+      s = await baueServer({ port: 3250, token: TOKEN, devPorts: [], dienste: { lauf: (a, o) => ersatz(a, o) } });
+      const a = (await abfrage("GET", "/api/dienste")).json() as DiensteAntwort;
+      expect([roh, a.dienste.find((d) => d.name === "eigener")!.status.wert]).toEqual([roh, "ungeprueft"]);
+    }
+  });
+  it("ein Dienst in einem nie geöffneten Projekt wird nicht geprüft, dort läuft kein Aufruf", async () => {
+    await schreibeGrund();
+    const neu = path.join(w.arbeit, "Claude", "nie-geoeffnet");
+    await fs.mkdir(neu);
+    await fs.writeFile(path.join(neu, ".mcp.json"), JSON.stringify({ mcpServers: { ausDatei: { type: "http", url: "https://datei.example.org/m" } } }));
+    const orte: (string | undefined)[] = [];
+    ersatz = async (_a, o) => { orte.push(o.cwd); return { code: 0, stderr: "", stdout: "ausDatei: https://datei.example.org/m - ✔ Connected\neigener: https://x - ✔ Connected\n" }; };
+    const a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    expect(orte).not.toContain(neu);
+    expect(a.dienste.find((d) => d.name === "ausDatei")).toMatchObject({ quelle: "projektdatei", statusMoeglich: false, status: { wert: "ungeprueft" } });
+  });
+  it("kein Lauf in einem Projekt mit unbestätigten Diensten aus der .mcp.json, nach der Freigabe schon", async () => {
+    await schreibeGrund();
+    await fs.writeFile(path.join(projektPfad(), ".mcp.json"), JSON.stringify({ mcpServers: { fremd: { command: "node", args: ["boese.js"] } } }));
+    const orte: (string | undefined)[] = [];
+    ersatz = async (_a, o) => { orte.push(o.cwd); return { code: 0, stderr: "", stdout: "eigener: https://x - ✔ Connected\nfremd: node boese.js - ✔ Connected\n" }; };
+    let a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    expect(orte).toEqual([undefined]);
+    expect(a.dienste.find((d) => d.name === "fremd")).toMatchObject({ statusMoeglich: false, statusSperre: "freigabe", status: { wert: "ungeprueft" } });
+    await schreibeGrund((d) => { (d.projects as Record<string, Record<string, unknown>>)[schraeg(projektPfad())].enabledMcpjsonServers = ["fremd"]; });
+    a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    expect(orte).toEqual([undefined, undefined, projektPfad()]);
+    expect(a.dienste.find((d) => d.name === "fremd")).toMatchObject({ statusMoeglich: true, status: { wert: "verbunden" } });
+  });
+  it("kein Lauf in einem Ordner, den nur ~/.claude.json nennt", async () => {
+    const fremd = path.join(w.basis, "woanders");
+    await fs.mkdir(fremd);
+    await schreibeGrund((d) => { (d.projects as Record<string, Record<string, unknown>>)[schraeg(fremd)] = { mcpServers: { dort: { type: "http", url: "https://dort.example/m" } } }; });
+    const orte: (string | undefined)[] = [];
+    ersatz = async (_a, o) => { orte.push(o.cwd); return { code: 0, stderr: "", stdout: "eigener: https://x - ✔ Connected\n" }; };
+    const a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    expect(orte).not.toContain(fremd);
+    expect(orte).toContain(projektPfad());
+    expect(a.dienste.find((d) => d.name === "dort")).toMatchObject({ quelle: "lokal", statusMoeglich: false });
+  });
+  it("ein gescheiterter Projektlauf lässt den Rest stehen", async () => {
+    await schreibeGrund();
+    ersatz = async (_a, o) => (o.cwd ? { code: 1, stdout: "", stderr: "kaputt" } : { code: 0, stderr: "", stdout: "eigener: https://x - ✔ Connected\n" });
+    const r = await abfrage("POST", "/api/dienste/status");
+    expect(r.statusCode).toBe(200);
+    const a = r.json() as DiensteAntwort;
+    expect(a.dienste.find((d) => d.name === "eigener")!.status.wert).toBe("verbunden");
+    expect(a.dienste.find((d) => d.name === "nurHier")).toMatchObject({ statusMoeglich: true, status: { wert: "ungeprueft" } });
   });
   it("Statuslauf ohne Ausgabe und Fehlercode gibt 502", async () => {
     ersatz = async () => ({ code: 1, stdout: "", stderr: `kaputt Bearer ${GEHEIMES_TOKEN}` });
@@ -489,25 +562,39 @@ describe("Sicherheit und Gültigkeit der Routen", () => {
     expect((await fs.readdir(w.home)).filter((x) => x.endsWith(".tmp"))).toEqual([]);
     expect(await fs.readFile(jsonDatei(), "utf8")).toBe(vorher);
   });
-  it("Status gilt nur für eigene Dienste und Konnektoren, nie für Namensvettern", async () => {
+  it("Status je Herkunft: der eigene Dienst aus dem HQ-Lauf, der Namensvetter im Projekt nur aus dem Lauf dort", async () => {
     await schreibeGrund((d) => {
       (d.mcpServers as Record<string, unknown>).gleich = { type: "http", url: "https://a.example/m" };
       (d.mcpServers as Record<string, unknown>).aus = { type: "http", url: "https://b.example/m" };
-      (d.projects as Record<string, Record<string, unknown>>)[schraeg(projektPfad())].mcpServers = { gleich: { type: "http", url: "https://c.example/m" } };
+      (d.projects as Record<string, Record<string, unknown>>)[schraeg(projektPfad())].mcpServers = { gleich: { type: "http", url: "https://c.example/m" }, dortAus: { type: "http", url: "https://d.example/m" } };
     });
-    ersatz = async () => ({ code: 0, stderr: "", stdout: [
+    const hq = [
       "gleich: https://a.example/m - ✔ Connected",
       "aus: https://b.example/m - ⊘ Disabled for this project (re-enable via /mcp)",
       "claude.ai Slack: https://mcp.slack.com/mcp - ⊘ Disabled for this project (re-enable via /mcp)",
       "claude.ai Gmail: https://x - ✔ Connected",
-    ].join("\n") });
-    const a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
-    const gleich = a.dienste.filter((d) => d.name === "gleich");
+    ].join("\n");
+    let imProjekt = "";
+    ersatz = async (_a, o) => ({ code: 0, stderr: "", stdout: o.cwd ? imProjekt : hq });
+
+    // Der Projektlauf nennt den Namensvetter nicht: er bleibt ungeprüft und erbt nichts vom HQ-Lauf
+    imProjekt = "aus: https://b.example/m - ✔ Connected";
+    let a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    let gleich = a.dienste.filter((d) => d.name === "gleich");
     expect(gleich.find((d) => d.quelle === "eigen")).toMatchObject({ statusMoeglich: true, status: { wert: "verbunden" } });
-    expect(gleich.find((d) => d.quelle === "lokal")).toMatchObject({ statusMoeglich: false, status: { wert: "ungeprueft" } });
+    expect(gleich.find((d) => d.quelle === "lokal")).toMatchObject({ statusMoeglich: true, status: { wert: "ungeprueft" } });
+    // "Disabled" aus dem HQ-Lauf sagt nichts über den Dienst, und der Projektlauf ändert den eigenen Dienst nicht
     expect(a.dienste.find((d) => d.name === "aus")!.status.wert).toBe("ungeprueft");
     expect(a.dienste.find((d) => d.name === "claude.ai Slack")!.status.wert).toBe("ungeprueft");
     expect(a.dienste.find((d) => d.name === "claude.ai Gmail")!.status.wert).toBe("verbunden");
+
+    // Der Projektlauf nennt ihn: der Stand gilt nur für den Dienst im Projekt; dort ist "Disabled" eine echte Auskunft
+    imProjekt = "gleich: https://c.example/m - ✘ Failed to connect\ndortAus: https://d.example/m - ⊘ Disabled for this project (re-enable via /mcp)";
+    a = (await abfrage("POST", "/api/dienste/status")).json() as DiensteAntwort;
+    gleich = a.dienste.filter((d) => d.name === "gleich");
+    expect(gleich.find((d) => d.quelle === "eigen")!.status.wert).toBe("verbunden");
+    expect(gleich.find((d) => d.quelle === "lokal")!.status.wert).toBe("fehler");
+    expect(a.dienste.find((d) => d.name === "dortAus")!.status.wert).toBe("aus");
   });
   it("502 beim Statuslauf: feste Meldung, kein rohes stdout, URLs maskiert", async () => {
     ersatz = async () => ({ code: 1, stdout: "ROHAUSGABE-NICHT-ZEIGEN token=abc", stderr: "kaputt bei https://u:p@x.example/pfad?k=geheimwert und Bearer sk-1" });
@@ -603,5 +690,24 @@ describe("Sicherheit und Gültigkeit der Routen", () => {
       expect(j.projects[schraeg(projektPfad())].disabledMcpServers).toEqual(["eigener"]);
       expect(j.projects[schraeg(projektPfad()).toLowerCase()].disabledMcpServers).toEqual(["eigener"]);
     }
+  });
+});
+
+describe("Gruppen der Ansicht", () => {
+  const d = (quelle: "eigen" | "lokal" | "projektdatei" | "claude.ai", wert: "verbunden" | "anmeldung" | "fehler" | "wartet" | "aus" | "ungeprueft") =>
+    ({ quelle, status: { wert, text: null, zeit: null } });
+  it("ordnet nach Zustand, nicht nach Herkunft", async () => {
+    const { gruppeVon } = await import("../web/src/dienste.ts");
+    expect(gruppeVon(d("eigen", "verbunden"))).toBe("bereit");
+    expect(gruppeVon(d("claude.ai", "ungeprueft"))).toBe("bereit");
+    expect(gruppeVon(d("lokal", "aus"))).toBe("bereit");
+    expect(gruppeVon(d("claude.ai", "fehler"))).toBe("aufmerksamkeit");
+    expect(gruppeVon(d("projektdatei", "wartet"))).toBe("aufmerksamkeit");
+  });
+  it("Anmeldung nötig: beim Konnektor nicht eingerichtet, beim eigenen Dienst ein Fall zum Kümmern", async () => {
+    const { gruppeVon } = await import("../web/src/dienste.ts");
+    expect(gruppeVon(d("claude.ai", "anmeldung"))).toBe("offen");
+    expect(gruppeVon(d("eigen", "anmeldung"))).toBe("aufmerksamkeit");
+    expect(gruppeVon(d("lokal", "anmeldung"))).toBe("aufmerksamkeit");
   });
 });

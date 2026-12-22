@@ -30,9 +30,11 @@ export interface Dienst {
   entfernbar: boolean;
   // Projektordner (Pfad aus der Projektliste, sonst wie in der Datei), in denen der Dienst ausgeschaltet ist
   ausIn: string[];
-  // Der Statuslauf (claude mcp list) gilt nur für eigene Dienste (User-Scope) und claude.ai-Konnektoren.
-  // Bei false (lokal, projektdatei) bleibt der Status immer "ungeprueft".
+  // Eigene Dienste und claude.ai-Konnektoren prüft der Statuslauf im HQ-Ordner, Dienste eines Projekts ein Lauf in dessen
+  // Ordner. false nur, wenn das Projekt noch nie mit Claude geöffnet wurde: dann bleibt der Status "ungeprueft".
   statusMoeglich: boolean;
+  /** Warum kein Statuslauf möglich ist, wenn es nicht am ungeöffneten Projekt liegt: Server aus einer .mcp.json sind dort noch nicht bestätigt */
+  statusSperre?: "freigabe" | null;
   status: DienstStatus;
 }
 
@@ -50,6 +52,8 @@ export interface DiensteAntwort {
   // Zeitpunkt des letzten Statuslaufs, null wenn noch keiner lief
   statusZeit: number | null;
   statusLaeuft: boolean;
+  // Während der Projektläufe: wie viele Projektordner schon geprüft sind; sonst null
+  statusFortschritt: { fertig: number; gesamt: number } | null;
   // Fester Text, wenn ~/.claude.json vorhanden, aber nicht als JSON-Objekt lesbar ist (dann ist die Liste unvollständig); sonst null
   konfigFehler: string | null;
 }
