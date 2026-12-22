@@ -4,6 +4,7 @@ import { NichtAngemeldet, standNeuLaden, useStand } from "./daten.ts";
 import { ANSICHTEN, useOrt, type Ansicht } from "./navigation.ts";
 import { Meldungen } from "./design/bausteine.tsx";
 import { Schnellstart } from "./Schnellstart.tsx";
+import { Abonutzung } from "./Abonutzung.tsx";
 import { ArchivHost } from "./archivieren.tsx";
 import { Pulspunkt, zustandGruppe, zustandWort } from "./design/zustand.tsx";
 import { uhrzeit } from "./format.ts";
@@ -86,7 +87,7 @@ function HandyLeiste({ ansicht, wartet, arbeitet, offen, version }: { ansicht: A
               );
             })}
           </ul>
-          <div className="px-5 pb-2 text-[13px] text-leise"><div>Claude Code: <span className="text-text">{version}</span></div></div>
+          <div className="px-5 pb-2 text-[13px] text-leise"><div>Claude Code: <span className="text-text">{version}</span></div><Abonutzung /></div>
         </Blatt>
       )}
     </>
@@ -180,6 +181,7 @@ function Rahmen() {
           <div className="mt-3 hidden px-3 text-[12px] text-leise xl:block">
             <div className="text-still">Claude Code</div>
             <div className="text-text" title={neueste?.pfad}>{version}</div>
+            <Abonutzung />
           </div>
         </div>
       </nav>}

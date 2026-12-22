@@ -20,6 +20,9 @@ export interface RegisterEintrag {
   updatedAt: number;
 }
 
+// Feste Sitzungs-ID der Abo-Abfrage (server/nutzung.ts): der Prozess lebt nur für die Abfrage und ist keine Sitzung des Nutzers
+export const NUTZUNG_SITZUNG = "7a1c0b52-3f0e-4d7b-9c55-0e6b1f2a9d34";
+
 // EPERM heißt: Prozess existiert, gehört aber einem anderen Benutzer
 export function lebt(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -40,7 +43,7 @@ export async function leseRegister(): Promise<RegisterEintrag[]> {
     if (!j || typeof j !== "object") continue;
     const pid = j.pid;
     const id = j.sessionId;
-    if (typeof pid !== "number" || typeof id !== "string" || !id || !lebt(pid)) continue;
+    if (typeof pid !== "number" || typeof id !== "string" || !id || id === NUTZUNG_SITZUNG || !lebt(pid)) continue;
     const e: RegisterEintrag = {
       sessionId: id, pid, cwd: text(j.cwd), name: text(j.name), nameSource: text(j.nameSource),
       status: (REGISTER_STATUS as readonly unknown[]).includes(j.status) ? (j.status as RegisterStatus) : null,
