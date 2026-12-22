@@ -1,23 +1,24 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, Check, ChevronDown, Copy, FileText, Library, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Archive, ArchiveRestore, Check, ChevronDown, Copy, FileText, Library, Sparkles } from "lucide-react";
 import { useStand, type Befund, type Schwere } from "../daten.ts";
 import { gehe, useOrt } from "../navigation.ts";
 import { Ansichtskopf, Chip, Knopf, Leer, Marke, Paneel, vorschau } from "../design/bausteine.tsx";
 import { RING_FARBEN } from "../design/Kontextkern.tsx";
 import { Fuellstand } from "../design/diagramme.tsx";
 import { SCHWERE, SCHWERE_REIHE, SchwereMarke } from "../design/zustand.tsx";
-import { kurzpfad, vor, zahl } from "../format.ts";
-import { ART, archivieren, ersparnisText, merkerVerwerfen, useArchiv, wiederherstellen } from "../archivieren.tsx";
+import { kurzpfad, zahl } from "../format.ts";
+import { archivieren, useArchiv, wiederherstellen } from "../archivieren.tsx";
+import { Seiten, useSeiten } from "../design/seiten.tsx";
 import { terminalStarten } from "../Schnellstart.tsx";
 import { Aktionsleiste, LEISTE_PLATZ } from "../design/aktionsleiste.tsx";
 import { ModellWahl } from "../design/segment.tsx";
 import { useEinstellungen } from "../einstellungen.ts";
 import { baueSammelauftrag, sammelOrdner, zuViele } from "../sammelauftrag.ts";
 import { AUFTRAG_MAX, type ChatModell } from "../terminal/chat-typen.ts";
-import { VORSCHLAG_AB_TAGEN, ARCHIV_ARTEN, type ArchivArt, type ArchivEintrag, type Startkontext, type StartkontextSkill } from "../archiv-typen.ts";
+import type { ArchivEintrag, Startkontext, StartkontextSkill } from "../archiv-typen.ts";
 
-const ERST_ZEIGEN = 6;
-const SKILLS_ERST = 10;
+const BEFUNDE_JE_SEITE = 10;
+const POSTEN_JE_SEITE = 10;
 
 export function Optimieren() {
   const stand = useStand();
@@ -27,18 +28,14 @@ export function Optimieren() {
   const [schweren, setSchweren] = useState<Set<Schwere>>(() => new Set(vorgabe ? [vorgabe] : SCHWERE_REIHE));
   const [pruefung, setPruefung] = useState<string | null>(null);
   const [offen, setOffen] = useState<string | null>(ziel);
-  const [alle, setAlle] = useState<Set<Schwere>>(new Set());
   const { daten: archiv, fehler: archivFehler } = useArchiv();
   const { daten: einstellungen } = useEinstellungen();
   const [gewaehlt, setGewaehlt] = useState<Set<string>>(new Set());
   const [startModell, setStartModell] = useState<ChatModell | null>(null);
   const [sammelStartet, setSammelStartet] = useState(false);
 
-  useEffect(() => {
-    if (!ziel) return;
-    setOffen(ziel);
-    requestAnimationFrame(() => document.getElementById(`befund-${ziel}`)?.scrollIntoView({ block: "center" }));
-  }, [ziel]);
+  // Aufklappen hier, Blättern und Hinrollen macht die Gruppe, in der das Ziel steht
+  useEffect(() => { if (ziel) setOffen(ziel); }, [ziel]);
 
   const pruefungen = useMemo(() => {
     const z: Record<string, number> = {};
@@ -59,12 +56,6 @@ export function Optimieren() {
     for (const i of ids) { if (alleDrin) neu.delete(i); else neu.add(i); }
     return neu;
   });
-  const einzelWechseln = (id: string) => auswahlWechseln([id]);
-  // Ganze Gruppe wählen klappt sie auf, damit alle gewählten Karten sichtbar sind
-  const gruppeWechseln = (s: Schwere, ids: string[]) => {
-    if (!ids.every((i) => gewaehlt.has(i))) setAlle((a) => new Set(a).add(s));
-    auswahlWechseln(ids);
-  };
   const auswahlLeeren = () => { setGewaehlt(new Set()); setStartModell(null); };
   const sammelBeheben = async () => {
     if (sammelStartet || wirksam.length === 0) return;
@@ -86,7 +77,6 @@ export function Optimieren() {
     if (neu.has(s) && neu.size > 1) neu.delete(s); else neu.add(s);
     return neu;
   });
-  const zumArchiv = () => document.getElementById("archiv")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
     <>
@@ -94,39 +84,13 @@ export function Optimieren() {
         titel="Optimieren"
         unter={`${stand.befunde.length} Befunde aus ${pruefungen.length} Prüfungen. Nichts wird von selbst geändert: Jeder Befund bringt einen fertigen Auftrag mit, den Claude im passenden Ordner abarbeitet, und du gibst jede Änderung frei.`}
         rechts={
-          <Knopf klein art="rand" onClick={zumArchiv}>
+          <Knopf klein art="rand" onClick={() => gehe("archiv")}>
             <Archive size={14} aria-hidden />Archiv<span className="zahl text-leise">{archiv?.eintraege.length ?? 0}</span>
           </Knopf>
         }
       />
 
       <Startkontextbereich k={archiv?.startkontext ?? null} eintraege={archiv?.eintraege ?? []} fehler={archivFehler} />
-
-      {archiv && archiv.vorschlaege.length > 0 && (
-        <section aria-labelledby="vorschlaege-titel" className="mt-5 rounded-[16px] border border-linie px-5 py-4">
-          <h2 id="vorschlaege-titel" className="text-[15px] font-semibold text-text">Seit über {VORSCHLAG_AB_TAGEN} Tagen unverändert</h2>
-          <p className="mt-0.5 text-[13px] text-leise">
-            An diesen Projekten hat sich lange nichts getan.{" "}
-            {archiv.vorschlagSumme !== null
-              ? `Archiviert spart ihr Memory-Eintrag zusammen rund ${zahl(archiv.vorschlagSumme)} Tokens je Sitzung.`
-              : "Die Werte je Projekt lassen sich nicht addieren: der Memory-Index wird abgeschnitten, und für jede entfernte Zeile rückt eine bisher abgeschnittene nach."}
-          </p>
-          <ul className="mt-3 divide-y divide-linie">
-            {archiv.vorschlaege.map((v) => (
-              <li key={v.pfad} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
-                <div className="min-w-0 flex-1 basis-56">
-                  <div className="truncate text-[14px] font-medium text-text">{v.projekt}</div>
-                  <div className="text-[12px] text-leise">{v.tage} Tage unverändert, zuletzt {vor(v.letzteAenderung, stand.erstellt)}</div>
-                </div>
-                <span className="text-[13px] text-leise">{v.ersparnis ? `spart rund ${zahl(v.ersparnis)} Tokens` : "spart beim Start nichts"}</span>
-                <Knopf klein art="rand" onClick={() => archivieren("projekt", v.projekt)} aria-label={`Projekt ${v.projekt} archivieren`}>
-                  <Archive size={14} aria-hidden />Archivieren
-                </Knopf>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       <h2 className="mt-10 mb-3 font-titel text-[22px] font-medium text-text">Befunde</h2>
       <div className="mb-6 flex flex-wrap items-center gap-2">
@@ -149,44 +113,11 @@ export function Optimieren() {
       {gefiltert.length === 0 && <div className="glas"><Leer>Für diese Auswahl gibt es nichts zu tun.</Leer></div>}
 
       <div className="space-y-8">
-        {SCHWERE_REIHE.filter((s) => schweren.has(s)).map((s) => {
-          const gruppe = gefiltert.filter((b) => b.schwere === s);
-          if (gruppe.length === 0) return null;
-          const zeigeAlle = alle.has(s) || gruppe.some((b) => b.id === ziel);
-          const sichtbar = zeigeAlle ? gruppe : gruppe.slice(0, ERST_ZEIGEN);
-          const ids = gruppe.filter((b) => b.auftrag).map((b) => b.id);
-          const alleDrin = ids.length > 0 && ids.every((i) => gewaehlt.has(i));
-          return (
-            <section key={s} aria-labelledby={`gruppe-${s}`}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                <h3 id={`gruppe-${s}`} className="flex items-baseline gap-3">
-                  <span className="font-titel text-[19px] font-medium" style={{ color: SCHWERE[s].farbe }}>{SCHWERE[s].wort}</span>
-                  <span className="zahl text-[14px] text-leise">{gruppe.length}</span>
-                </h3>
-                {ids.length > 0 && (
-                  <Knopf klein art="leise" onClick={() => gruppeWechseln(s, ids)} aria-describedby={`gruppe-${s}`}>
-                    {alleDrin ? "Auswahl aufheben" : "Alle auswählen"}
-                  </Knopf>
-                )}
-              </div>
-              <ul className="grid items-start gap-3 2xl:grid-cols-2">
-                {sichtbar.map((b) => (
-                  <BefundKarte key={b.id} b={b} offen={offen === b.id} setOffen={(o) => setOffen(o ? b.id : null)}
-                    gewaehlt={gewaehlt.has(b.id)} onWahl={() => einzelWechseln(b.id)} />
-                ))}
-              </ul>
-              {gruppe.length > sichtbar.length && (
-                <button type="button" onClick={() => setAlle((a) => new Set(a).add(s))}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] text-glut hover:bg-glut/10">
-                  <ChevronDown size={16} aria-hidden />Alle {gruppe.length} zeigen
-                </button>
-              )}
-            </section>
-          );
-        })}
+        {SCHWERE_REIHE.filter((s) => schweren.has(s)).map((s) => (
+          <BefundGruppe key={s} s={s} gruppe={gefiltert.filter((b) => b.schwere === s)} filter={pruefung ?? ""} ziel={ziel}
+            offen={offen} setOffen={setOffen} gewaehlt={gewaehlt} auswahlWechseln={auswahlWechseln} />
+        ))}
       </div>
-
-      <ArchivBereich eintraege={archiv?.eintraege ?? null} jetzt={stand.erstellt} fehler={archivFehler} />
 
       {wirksam.length > 0 && (
         <>
@@ -380,31 +311,7 @@ function MemoryPosten({ k }: { k: Startkontext }) {
                   <span className="text-[12px] text-leise">{a.zeilen.length} {a.zeilen.length === 1 ? "Zeile" : "Zeilen"}</span>
                   <span className="zahl w-16 text-right text-[14px] text-text">{zahl(a.tokens)}</span>
                 </button>
-                {offen && (
-                  <ul className="pb-2">
-                    {a.zeilen.map((z) => {
-                      const titel = ohneMarkdown(z.zeile);
-                      return (
-                        <li key={z.nr} className={`px-5 py-2 pl-12 ${z.geladen ? "" : "opacity-60"}`}>
-                          <div className="flex items-start gap-3">
-                            <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-text" title={z.zeile}><span className="line-clamp-2">{titel}</span></span>
-                            <span className="zahl pt-px text-[13px] text-leise">{z.geladen ? zahl(z.tokens) : "0"}</span>
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-leise">
-                            <span>Zeile {z.nr}</span>
-                            {z.projekt && <span>Projekt <span className="text-text">{z.projekt}</span></span>}
-                            {z.datei && !z.projekt && <span className="font-mono">{z.datei}</span>}
-                            {!z.geladen && <Marke farbe="var(--color-warn)">wird nicht geladen</Marke>}
-                            <span className="ml-auto flex flex-wrap items-center gap-1.5">
-                              {z.datei && <MiniKnopf label={`Memory-Eintrag ${z.datei} archivieren`} onClick={() => archivieren("memory", z.datei!, z.datei!)}><Archive size={13} aria-hidden />Archivieren</MiniKnopf>}
-                              {z.projekt && <MiniKnopf label={`Projekt ${z.projekt} archivieren`} onClick={() => archivieren("projekt", z.projekt!)}><Archive size={13} aria-hidden />Projekt archivieren</MiniKnopf>}
-                            </span>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                {offen && <MemoryZeilen zeilen={a.zeilen} />}
               </li>
             );
           })}
@@ -414,15 +321,46 @@ function MemoryPosten({ k }: { k: Startkontext }) {
   );
 }
 
+function MemoryZeilen({ zeilen }: { zeilen: Startkontext["memory"]["abschnitte"][number]["zeilen"] }) {
+  const blatt = useSeiten(zeilen, POSTEN_JE_SEITE);
+  return (
+    <>
+      <ul className="pb-2">
+        {blatt.eintraege.map((z) => {
+          const titel = ohneMarkdown(z.zeile);
+          return (
+            <li key={z.nr} className={`px-5 py-2 pl-12 handy:pl-5 ${z.geladen ? "" : "opacity-60"}`}>
+              <div className="flex items-start gap-3">
+                <span className="min-w-0 flex-1 text-[13.5px] leading-snug text-text" title={z.zeile}><span className="line-clamp-2">{titel}</span></span>
+                <span className="zahl pt-px text-[13px] text-leise">{z.geladen ? zahl(z.tokens) : "0"}</span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-leise">
+                <span>Zeile {z.nr}</span>
+                {z.projekt && <span>Projekt <span className="text-text">{z.projekt}</span></span>}
+                {z.datei && !z.projekt && <span className="font-mono handy:break-all">{z.datei}</span>}
+                {!z.geladen && <Marke farbe="var(--color-warn)">wird nicht geladen</Marke>}
+                <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                  {z.datei && <MiniKnopf label={`Memory-Eintrag ${z.datei} archivieren`} onClick={() => archivieren("memory", z.datei!, z.datei!)}><Archive size={13} aria-hidden />Archivieren</MiniKnopf>}
+                  {z.projekt && <MiniKnopf label={`Projekt ${z.projekt} archivieren`} onClick={() => archivieren("projekt", z.projekt!)}><Archive size={13} aria-hidden />Projekt archivieren</MiniKnopf>}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <Seiten s={blatt} label="Seiten der Memory-Zeilen" className="px-5 pb-3 pl-12 handy:pl-5" />
+    </>
+  );
+}
+
 const ZUSTAND_WORT: Record<StartkontextSkill["zustand"], string> = {
   on: "aktiv", "name-only": "nur Name", "user-invocable-only": "nur manuell", off: "abgeschaltet",
 };
 
 function SkillPosten({ k, eintraege }: { k: Startkontext; eintraege: ArchivEintrag[] }) {
-  const [alle, setAlle] = useState(false);
   const [laeuft, setLaeuft] = useState<string | null>(null);
   const liste = useMemo(() => k.skills.posten.toSorted((a, b) => b.tokens - a.tokens || b.tokensVoll - a.tokensVoll), [k.skills.posten]);
-  const sichtbar = alle ? liste : liste.slice(0, SKILLS_ERST);
+  const blatt = useSeiten(liste, POSTEN_JE_SEITE);
   const zurueck = async (e: ArchivEintrag) => { setLaeuft(e.id); await wiederherstellen(e); setLaeuft(null); };
 
   return (
@@ -431,7 +369,7 @@ function SkillPosten({ k, eintraege }: { k: Startkontext; eintraege: ArchivEintr
         text="Von jedem aktiven Skill liegen Name und Beschreibung im Kontext, je bis 1.536 Zeichen. Abgeschaltete Skills kosten nichts, bleiben aber installiert." />
       {liste.length === 0 ? <Leer>Es sind keine Skills installiert.</Leer> : (
         <ul className="divide-y divide-linie">
-          {sichtbar.map((s) => {
+          {blatt.eintraege.map((s) => {
             const eintrag = eintraege.find((e) => e.art === "skill" && e.name === s.name);
             return (
               <li key={s.pfad} className={`px-5 py-2.5 ${s.zustand === "off" ? "opacity-70" : ""}`}>
@@ -456,99 +394,56 @@ function SkillPosten({ k, eintraege }: { k: Startkontext; eintraege: ArchivEintr
           })}
         </ul>
       )}
-      {liste.length > SKILLS_ERST && (
-        <div className="border-t border-linie px-3 py-2">
-          <button type="button" onClick={() => setAlle((a) => !a)} aria-expanded={alle}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] text-glut hover:bg-glut/10">
-            <ChevronDown size={15} className={alle ? "rotate-180" : ""} aria-hidden />{alle ? "Weniger zeigen" : `Alle ${liste.length} Skills zeigen`}
-          </button>
-        </div>
-      )}
+      <Seiten s={blatt} label="Seiten der Skills im Startkontext" className="border-t border-linie px-5 py-2.5" />
     </>
   );
 }
 
-// ---------- Archiv ----------
+// ---------- Befunde ----------
 
-function ArchivBereich({ eintraege, jetzt, fehler }: { eintraege: ArchivEintrag[] | null; jetzt: number; fehler: string | null }) {
-  const [art, setArt] = useState<ArchivArt | null>(null);
-  const [laeuft, setLaeuft] = useState<string | null>(null);
-  const alle = eintraege ?? [];
-  const liste = alle.filter((e) => !art || e.art === art).toSorted((a, b) => b.datum - a.datum);
-  const zurueck = async (e: ArchivEintrag) => { setLaeuft(e.id); await wiederherstellen(e); setLaeuft(null); };
-
+function BefundGruppe({ s, gruppe, filter, ziel, offen, setOffen, gewaehlt, auswahlWechseln }: {
+  s: Schwere; gruppe: Befund[]; filter: string; ziel: string | null; offen: string | null; setOffen: (id: string | null) => void;
+  gewaehlt: Set<string>; auswahlWechseln: (ids: string[]) => void;
+}) {
+  const blatt = useSeiten(gruppe, BEFUNDE_JE_SEITE, filter);
+  const zielIndex = ziel ? gruppe.findIndex((b) => b.id === ziel) : -1;
+  const zielSeite = zielIndex < 0 ? 0 : Math.floor(zielIndex / BEFUNDE_JE_SEITE) + 1;
+  // Verlinkter Befund: erst zu seiner Seite blättern, dann hinrollen, sobald die Karte dort steht
+  useEffect(() => { if (zielIndex >= 0) blatt.zeige(zielIndex); }, [ziel, zielIndex]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Nur einmal je Ziel, sonst rollt die Seite bei jedem Zurückblättern wieder hin
+  const gerollt = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ziel || zielSeite !== blatt.nr || gerollt.current === ziel) return;
+    gerollt.current = ziel;
+    document.getElementById(`befund-${ziel}`)?.scrollIntoView({ block: "center" });
+  }, [ziel, zielSeite, blatt.nr]);
+  if (gruppe.length === 0) return null;
+  const ids = gruppe.filter((b) => b.auftrag).map((b) => b.id);
+  const alleDrin = ids.length > 0 && ids.every((i) => gewaehlt.has(i));
   return (
-    <section id="archiv" aria-labelledby="archiv-ueberschrift" className="mt-12 scroll-mt-20">
-      <h2 id="archiv-ueberschrift" className="mb-1 flex items-baseline gap-3 font-titel text-[22px] font-medium text-text">
-        Archiv<span className="zahl text-[14px] text-leise">{alle.length}</span>
-      </h2>
-      <p className="mb-4 max-w-[80ch] text-[14px] text-leise">
-        Archiviertes belastet den Start nicht mehr, geht aber nicht verloren. Claude liest das Archiv nur, wenn du es ausdrücklich verlangst.
-      </p>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Chip aktiv={art === null} onClick={() => setArt(null)}>Alle<span className="zahl text-leise">{alle.length}</span></Chip>
-        {ARCHIV_ARTEN.map((a) => {
-          const n = alle.filter((e) => e.art === a).length;
-          const { Icon, mehrzahl, farbe } = ART[a];
-          return (
-            <Chip key={a} aktiv={art === a} onClick={() => setArt(art === a ? null : a)} disabled={n === 0 && art !== a}>
-              <Icon size={13} style={{ color: farbe }} aria-hidden />{mehrzahl}<span className="zahl text-leise">{n}</span>
-            </Chip>
-          );
-        })}
+    <section aria-labelledby={`gruppe-${s}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 id={`gruppe-${s}`} className="flex items-baseline gap-3">
+          <span className="font-titel text-[19px] font-medium" style={{ color: SCHWERE[s].farbe }}>{SCHWERE[s].wort}</span>
+          <span className="zahl text-[14px] text-leise">{gruppe.length}</span>
+        </h3>
+        {ids.length > 0 && (
+          <Knopf klein art="leise" onClick={() => auswahlWechseln(ids)} aria-describedby={`gruppe-${s}`}
+            title={blatt.seiten > 1 ? "Wählt die Befunde aller Seiten dieser Gruppe" : undefined}>
+            {alleDrin ? "Auswahl aufheben" : `Alle ${ids.length} auswählen`}
+          </Knopf>
+        )}
       </div>
-
-      {fehler && !eintraege ? (
-        <div className="glas"><Leer>Das Archiv ließ sich nicht laden: {fehler}</Leer></div>
-      ) : !eintraege ? (
-        <div className="glas"><Leer>Lade das Archiv</Leer></div>
-      ) : liste.length === 0 ? (
-        <div className="glas"><Leer>
-          <span className="max-w-md">
-            {alle.length === 0
-              ? "Noch nichts archiviert. Projekte, Memory-Einträge, Skills, Agents und Pläne landen hier, sobald du sie archivierst, und lassen sich jederzeit zurückholen."
-              : "In dieser Art liegt nichts im Archiv."}
-          </span>
-        </Leer></div>
-      ) : (
-        <ul className="grid gap-2">
-          {liste.map((e) => {
-            const { Icon, wort, farbe } = ART[e.art];
-            const inOrdnung = (e.lage ?? "archiviert") === "archiviert";
-            return (
-              <li key={e.id} className="glas flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px]! px-4 py-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px]" style={{ background: `color-mix(in srgb, ${farbe} 14%, transparent)`, color: farbe }}>
-                  <Icon size={17} aria-hidden />
-                </span>
-                <div className="min-w-0 flex-1 basis-56">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-[14px] font-medium text-text" title={e.name}>{e.name}</span>
-                    {e.lage === "unklar" && <Marke farbe="var(--color-warn)">Zustand unklar</Marke>}
-                    {e.lage === "aufgehoben" && <Marke farbe="var(--color-warn)">nicht mehr archiviert</Marke>}
-                  </div>
-                  <div className="text-[12px] text-leise">{wort}{e.datum ? `, archiviert ${vor(e.datum, jetzt)}` : ""}</div>
-                  {e.hinweis && <p className="mt-1 max-w-[80ch] text-[12.5px] leading-relaxed text-warn">{e.hinweis}</p>}
-                </div>
-                {inOrdnung && <span className="text-[13px] text-leise">{ersparnisText(e.ersparnis)}</span>}
-                {inOrdnung ? (
-                  <Knopf klein art="rand" disabled={laeuft === e.id} onClick={() => void zurueck(e)} aria-label={`${wort} ${e.name} wiederherstellen`}>
-                    <ArchiveRestore size={14} aria-hidden />{laeuft === e.id ? "Stelle wieder her …" : "Wiederherstellen"}
-                  </Knopf>
-                ) : (
-                  <Knopf klein art="rand" onClick={() => merkerVerwerfen(e)} aria-label={`Merker für ${wort} ${e.name} verwerfen`}>
-                    <Trash2 size={14} aria-hidden />Merker verwerfen
-                  </Knopf>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ul className="grid items-start gap-3 2xl:grid-cols-2">
+        {blatt.eintraege.map((b) => (
+          <BefundKarte key={b.id} b={b} offen={offen === b.id} setOffen={(o) => setOffen(o ? b.id : null)}
+            gewaehlt={gewaehlt.has(b.id)} onWahl={() => auswahlWechseln([b.id])} />
+        ))}
+      </ul>
+      <Seiten s={blatt} label={`Seiten der Befunde: ${SCHWERE[s].wort}`} />
     </section>
   );
 }
-
-// ---------- Befunde ----------
 
 function BefundKarte({ b, offen, setOffen, gewaehlt, onWahl }: {
   b: Befund; offen: boolean; setOffen: (o: boolean) => void; gewaehlt: boolean; onWahl: () => void;

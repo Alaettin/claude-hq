@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useState, type ReactNode } from "react";
-import { Activity, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users, Settings, Library, Menu, RotateCw } from "lucide-react";
+import { Activity, Archive, FolderTree, LayoutGrid, Radar, SquareTerminal, WandSparkles, Plug, Users, Settings, Library, Menu, RotateCw } from "lucide-react";
 import { NichtAngemeldet, standNeuLaden, useStand } from "./daten.ts";
 import { ANSICHTEN, useOrt, type Ansicht } from "./navigation.ts";
 import { Meldungen } from "./design/bausteine.tsx";
@@ -12,6 +12,7 @@ import { Blatt } from "./design/blatt.tsx";
 import { Kommandozentrum } from "./ansichten/Kommandozentrum.tsx";
 import { Sitzungen } from "./ansichten/Sitzungen.tsx";
 import { Optimieren } from "./ansichten/Optimieren.tsx";
+import { Archiv } from "./ansichten/Archiv.tsx";
 import { Projekte } from "./ansichten/Projekte.tsx";
 import { Team } from "./ansichten/Team.tsx";
 import { Dienste } from "./ansichten/Dienste.tsx";
@@ -26,14 +27,22 @@ const MENUE: Record<Ansicht, { wort: string; Icon: typeof Radar }> = {
   zentrale: { wort: "Kommandozentrum", Icon: Radar },
   sitzungen: { wort: "Sitzungen", Icon: Activity },
   terminals: { wort: "Terminals", Icon: SquareTerminal },
-  team: { wort: "Team", Icon: Users },
-  dateien: { wort: "Datei-Zentrale", Icon: FolderTree },
-  optimieren: { wort: "Optimieren", Icon: WandSparkles },
-  skills: { wort: "Skills", Icon: Library },
   projekte: { wort: "Projekte", Icon: LayoutGrid },
+  team: { wort: "Team", Icon: Users },
+  skills: { wort: "Skills", Icon: Library },
   dienste: { wort: "Dienste", Icon: Plug },
+  dateien: { wort: "Datei-Zentrale", Icon: FolderTree },
+  archiv: { wort: "Archiv", Icon: Archive },
+  optimieren: { wort: "Optimieren", Icon: WandSparkles },
   einstellungen: { wort: "Einstellungen", Icon: Settings },
 };
+
+// Seitenleiste in Gruppen; Einstellungen steht getrennt ganz unten
+const GRUPPEN: { titel: string; ansichten: Ansicht[] }[] = [
+  { titel: "Arbeiten", ansichten: ["zentrale", "sitzungen", "terminals", "projekte"] },
+  { titel: "Claude einrichten", ansichten: ["team", "skills", "dienste"] },
+  { titel: "Bestand", ansichten: ["dateien", "archiv", "optimieren"] },
+];
 
 // Leiste unten am Handy: das Tägliche, der Rest steht unter „Mehr“
 const HANDY_LEISTE: { a: Ansicht; wort: string }[] = [
@@ -118,47 +127,57 @@ function Rahmen() {
   const vorn = arbeitende[0] ?? offene[0];
   const version = neueste ? `Version ${neueste.version}` : "nicht gefunden";
 
+  const eintrag = (a: Ansicht) => {
+    const { wort, Icon } = MENUE[a];
+    const an = a === ansicht;
+    return (
+      <a
+        href={`#/${a}`}
+        aria-current={an ? "page" : undefined}
+        title={wort}
+        className={`group relative flex h-10 items-center gap-3 rounded-[12px] px-3 text-[14px] transition-colors ${
+          an ? "bg-[linear-gradient(90deg,rgb(94_230_255/0.14),rgb(155_123_255/0.06))] text-text" : "text-leise hover:bg-white/[0.04] hover:text-text"
+        }`}
+      >
+        {an && <span className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-full bg-glut shadow-[0_0_12px_#5ee6ff]" />}
+        <Icon size={19} strokeWidth={an ? 2.2 : 1.8} className={`shrink-0 ${an ? "text-glut" : ""}`} aria-hidden />
+        <span className="hidden truncate xl:inline">{wort}</span>
+        {a === "optimieren" && offen > 0 && (
+          <span className="zahl absolute top-1.5 right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-warn/15 px-1.5 text-[11px] font-semibold text-warn xl:static xl:ml-auto">
+            {offen}
+          </span>
+        )}
+        {a === "sitzungen" && arbeitende.length > 0 && (
+          <span className="absolute top-2 right-2 xl:static xl:ml-auto"><Pulspunkt zustand={arbeitende[0].zustand} groesse={7} /></span>
+        )}
+      </a>
+    );
+  };
+
   return (
     <div className="grid min-h-screen grid-cols-[76px_minmax(0,1fr)] handy:grid-cols-[minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)]">
       {handy ? <HandyLeiste ansicht={ansicht} wartet={offene.some((l) => zustandGruppe(l.zustand) === "wartet")} arbeitet={arbeitende.length > 0} offen={offen} version={version} /> :
       <nav aria-label="Bereiche" className="sticky top-0 flex h-screen flex-col border-r border-linie bg-[#0b1122]/70 px-3 py-5 backdrop-blur-xl xl:px-4">
-        <a href="#/zentrale" className="mb-8 flex items-center gap-3 px-2">
+        <a href="#/zentrale" className="mb-6 flex shrink-0 items-center gap-3 px-2">
           <Zeichen />
           <span className="hidden font-titel text-[17px] font-medium tracking-[-0.01em] xl:inline">Claude HQ</span>
         </a>
-        <ul className="space-y-1">
-          {ANSICHTEN.map((a) => {
-            const { wort, Icon } = MENUE[a];
-            const an = a === ansicht;
-            return (
-              <li key={a}>
-                <a
-                  href={`#/${a}`}
-                  aria-current={an ? "page" : undefined}
-                  title={wort}
-                  className={`group relative flex h-11 items-center gap-3 rounded-[12px] px-3 text-[14px] transition-colors ${
-                    an ? "bg-[linear-gradient(90deg,rgb(94_230_255/0.14),rgb(155_123_255/0.06))] text-text" : "text-leise hover:bg-white/[0.04] hover:text-text"
-                  }`}
-                >
-                  {an && <span className="absolute top-2.5 bottom-2.5 left-0 w-[3px] rounded-full bg-glut shadow-[0_0_12px_#5ee6ff]" />}
-                  <Icon size={19} strokeWidth={an ? 2.2 : 1.8} className={an ? "text-glut" : ""} aria-hidden />
-                  <span className="hidden xl:inline">{wort}</span>
-                  {a === "optimieren" && offen > 0 && (
-                    <span className="zahl absolute top-1.5 right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-warn/15 px-1.5 text-[11px] font-semibold text-warn xl:static xl:ml-auto">
-                      {offen}
-                    </span>
-                  )}
-                  {a === "sitzungen" && arbeitende.length > 0 && (
-                    <span className="absolute top-2 right-2 xl:static xl:ml-auto"><Pulspunkt zustand={arbeitende[0].zustand} groesse={7} /></span>
-                  )}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
+          {GRUPPEN.map((g, i) => (
+            <section key={g.titel} aria-labelledby={`nav-${i}`}>
+              {/* Schmal steht eine Linie statt der Überschrift, der Name bleibt für Vorleser */}
+              <h2 id={`nav-${i}`} className="mb-1.5 px-3 text-[11px] font-medium tracking-[0.08em] text-still uppercase max-xl:sr-only">{g.titel}</h2>
+              {i > 0 && <div className="mx-3 mb-3 h-px bg-linie xl:hidden" aria-hidden />}
+              <ul className="space-y-0.5">
+                {g.ansichten.map((a) => <li key={a}>{eintrag(a)}</li>)}
+              </ul>
+            </section>
+          ))}
+        </div>
 
-        <div className="mt-auto hidden space-y-3 px-2 text-[12px] text-leise xl:block">
-          <div>
+        <div className="mt-3 border-t border-linie pt-3">
+          {eintrag("einstellungen")}
+          <div className="mt-3 hidden px-3 text-[12px] text-leise xl:block">
             <div className="text-still">Claude Code</div>
             <div className="text-text" title={neueste?.pfad}>{version}</div>
           </div>
@@ -180,8 +199,9 @@ function Rahmen() {
           ) : (
             <span>Keine Sitzung offen</span>
           )}
+          <span className="ml-auto" />
           <button type="button" onClick={() => void standNeuLaden().catch(() => {})} title="Bestand jetzt neu einlesen"
-            className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 hover:bg-white/[0.05] hover:text-text handy:h-11">{handy ? <><RotateCw size={14} aria-hidden /><span className="sr-only">Neu einlesen, Stand</span>{uhrzeit(stand.erstellt)}</> : <>Stand {uhrzeit(stand.erstellt)} Uhr</>}</button>
+            className="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 hover:bg-white/[0.05] hover:text-text handy:h-11">{handy ? <><RotateCw size={14} aria-hidden /><span className="sr-only">Neu einlesen, Stand</span>{uhrzeit(stand.erstellt)}</> : <>Stand {uhrzeit(stand.erstellt)} Uhr</>}</button>
         </header>
         {/* Terminals füllt die ganze Breite: Dort zählt jeder Pixel für den Verlauf, die anderen Ansichten bleiben gedeckelt */}
         <main id="hq-haupt" tabIndex={-1} className={`outline-none ${ansicht === "terminals" ? "w-full px-3 py-3 handy:p-0 lg:px-4" : "mx-auto w-full max-w-[1680px] px-6 py-8 handy:px-4 handy:pt-5 handy:pb-[calc(var(--leiste)+1.5rem)] lg:px-10"}`}>
@@ -191,6 +211,7 @@ function Rahmen() {
             {ansicht === "terminals" && <Terminals />}
             {ansicht === "team" && <Team />}
             {ansicht === "dateien" && <Dateien />}
+            {ansicht === "archiv" && <Archiv />}
             {ansicht === "optimieren" && <Optimieren />}
             {ansicht === "skills" && <Skills />}
             {ansicht === "projekte" && <Projekte />}
