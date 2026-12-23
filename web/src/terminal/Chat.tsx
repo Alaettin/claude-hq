@@ -6,11 +6,12 @@ import { vorschau } from "../design/bausteine.tsx";
 import { uhrzeit } from "../format.ts";
 import { istHandy } from "../handy.ts";
 import { BILDER_MAX, naechsterModus, type ChatModell, type ChatModus, type ChatVomClient, type ChatVomServer, type FreigabeAntwort } from "./chat-typen.ts";
-import { anwenden, ausVerlauf, darfEnterFreigeben, findeKarte, gruppiere, istAgentAufruf, LEER, offeneFreigabe, vorfahren, wartendeWerkzeuge, type ChatOp, type ChatStand } from "./chat-zustand.ts";
+import { anwenden, ausVerlauf, darfEnterFreigeben, findeKarte, gruppiere, istAgentAufruf, LEER, offeneFreigabe, SCHONFRIST_MS, vorfahren, wartendeWerkzeuge, type ChatOp, type ChatStand } from "./chat-zustand.ts";
 import { SPRUNG_EREIGNIS, type SprungWunsch } from "./chat-sprung.ts";
 import { AgentKarte, SprungKontext, type Sprung } from "./ChatAgent.tsx";
 import { ChatEingabe, MODUS } from "./ChatEingabe.tsx";
 import { bildAufbereiten, BildFehler } from "./bild.ts";
+import * as diktat from "./diktat.ts";
 import * as entwurf from "./entwurf.ts";
 import { EintragAnsicht } from "./ChatEintraege.tsx";
 import { Freigabe } from "./ChatFreigabe.tsx";
@@ -241,11 +242,44 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
     }));
   }, [id]);
 
+  // Diktat: Der Text landet an der Schreibmarke. War das Feld nie im Fokus, steht sie auf 0, dann ans Ende
+  const diktiert = diktat.useDiktat(id);
+  const feldBenutzt = useRef(false);
+  const diktatRufe: diktat.Rueckrufe = {
+    stelle: () => (feldBenutzt.current ? feld.current?.selectionEnd ?? null : null),
+    onText: (marke) => {
+      setAnsage("Diktat eingefügt.");
+      requestAnimationFrame(() => {
+        const el = feld.current;
+        if (!el) return;
+        el.setSelectionRange(marke, marke);
+        // Wer inzwischen woanders tippt (anderer Bereich, Dialog), behält den Fokus
+        const da = document.activeElement;
+        if (!istHandy() && (!da || da === document.body || el.closest("[data-modus]")?.contains(da))) el.focus({ preventScroll: true });
+      });
+    },
+    onMeldung: vorschau,
+  };
+  useEffect(() => () => diktat.verlassen(id), [id]);
+  // Endet das Diktat von selbst, gilt ein Enter oder Esc knapp danach noch ihm: dieselbe Schonfrist wie nach dem Senden
+  const diktatAktiv = diktat.laeuft(diktiert);
+  const diktatEnde = useRef(-Infinity);
+  const warDiktat = useRef(false);
+  useLayoutEffect(() => {
+    if (warDiktat.current && !diktatAktiv) {
+      diktatEnde.current = letztesEnter.current = performance.now();
+      // Mit der Diktat-Leiste verschwindet auch der Fokus: zurück ins Feld
+      if (document.activeElement === document.body && !istHandy()) feld.current?.focus({ preventScroll: true });
+    }
+    warDiktat.current = diktatAktiv;
+  }, [diktatAktiv]);
+
   const onBildWeg = useCallback((b: string) => entwurf.bildEntfernen(id, b), [id]);
 
   const abschicken = () => {
     const t = text.trim();
-    if ((!t && !bilder.length) || gesperrt || beschaeftigt || wartet.current) return false;
+    if ((!t && !bilder.length && !diktatAktiv) || gesperrt || beschaeftigt || wartet.current) return false;
+    if (diktatAktiv) { vorschau("Erst das Diktat beenden, dann senden"); return false; }
     if (bilder.length > BILDER_MAX) { vorschau(`Höchstens ${BILDER_MAX} Bilder je Nachricht, nimm ein paar heraus`); return false; }
     const nid = crypto.randomUUID().slice(0, 8);
     const n: ChatVomClient = { typ: "nachricht", id: nid, text: t, ...(bilder.length ? { bilder: bilder.map(({ typ, daten }) => ({ typ, daten })) } : {}) };
@@ -266,7 +300,8 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
     if (e.key === "Enter" && istHandy()) return;
     if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
-      if (leer && offen) {
+      if (diktiert.phase === "nimmtAuf") diktat.stoppen(id);
+      else if (leer && offen && !diktatAktiv) {
         const jetzt = performance.now();
         const seit = zielSeit.current?.id === offen.id ? zielSeit.current.seit : undefined;
         if (darfEnterFreigeben({ jetzt, zielSeit: seit, letztesEnter: letztesEnter.current, repeat: e.repeat, ohneKuerzel: offen.ohneKuerzel, werkzeug: offen.werkzeug })) {
@@ -295,6 +330,16 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
     else if (arbeitet) { e.preventDefault(); stoppen(); }
   };
 
+  // Vor allen anderen Esc-Regeln: Esc beendet dann nur das Diktat, nicht Claude und keine Freigabe
+  const diktatTaste = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape" || (!diktatAktiv && performance.now() - diktatEnde.current >= SCHONFRIST_MS)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!diktatAktiv) return;
+    diktat.verwerfen(id);
+    setAnsage("Diktat verworfen.");
+  };
+
   // Subagenten-Schritte hängen unter ihrer Karte, Freigaben aus Subagenten bleiben hier oben
   const zeilen = useMemo(() => {
     let letzte = "";
@@ -309,7 +354,7 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
   const ordner = info ? ordnerName(info.ordner) : null;
 
   return (
-    <div className="@container relative flex h-full min-h-0 w-full flex-col" onKeyDown={chatTaste} data-testid="chat">
+    <div className="@container relative flex h-full min-h-0 w-full flex-col" onKeyDownCapture={diktatTaste} onKeyDown={chatTaste} data-testid="chat">
       <div ref={rolle} onScroll={scrollen} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {/* Die Lesespalte wächst mit dem Bereich (Container, nicht Fenster: geteilt bleibt jede Hälfte für sich).
             Fließtext deckelt .chat-prosa auf eine lesbare Zeilenlänge, Code, Diffs und Ausgaben nutzen die Spalte. */}
@@ -341,7 +386,12 @@ export function Chat({ id, aktiv, fokus, laeuft, onInfo, onEnde, onWeg }: Props)
 
       <ChatEingabe ref={feld} zustand={stand.zustand} gesperrt={gesperrt} text={text} setText={setText} onTaste={feldTaste}
         bilder={bilder} beschaeftigt={beschaeftigt > 0} sendet={sendet} onDateien={(d) => void dateienAnhaengen(d)} onBildWeg={onBildWeg}
-        onSenden={abschicken} onStopp={stoppen}
+        onSenden={abschicken} onStopp={stoppen} onFokus={() => { feldBenutzt.current = true; }}
+        diktat={diktiert} onDiktat={() => {
+          if (diktiert.phase === "aus") void diktat.starten(id, diktatRufe);
+          else if (diktiert.phase === "nimmtAuf") diktat.stoppen(id);
+          else if (diktiert.phase === "gescheitert") diktat.erneut(id, diktatRufe);
+        }} onDiktatWeg={() => diktat.verwerfen(id)}
         onModell={(m: ChatModell) => senden({ typ: "modell", modell: m })}
         onModus={(m: ChatModus) => senden({ typ: "modus", modus: m })} />
 

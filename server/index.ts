@@ -17,6 +17,7 @@ import { terminalRouten } from "./terminal.ts";
 import type { ChatErsatz } from "./terminal.ts";
 import { diensteRouten, type DiensteErsatz } from "./dienste.ts";
 import { nutzungRouten, type NutzungErsatz } from "./nutzung.ts";
+import { diktatRouten, type DiktatErsatz } from "./diktat.ts";
 import { archivRouten } from "./archiv.ts";
 import { einstellungenRouten, ladePfade, leseFernHost } from "./einstellungen.ts";
 import { skillRouten } from "./skills.ts";
@@ -27,7 +28,7 @@ import { typAusBytes } from "../web/src/terminal/chat-typen.ts";
 /** Genau diese Dateien sind ohne Anmeldung lesbar */
 const OHNE_SCHLUESSEL = new Set(["/manifest.webmanifest", "/symbol-192.png", "/symbol-512.png"]);
 
-export interface Optionen { port?: number; token?: string; devPorts?: number[]; leise?: boolean; vorwaermen?: boolean; chat?: ChatErsatz; dienste?: DiensteErsatz; nutzung?: NutzungErsatz }
+export interface Optionen { port?: number; token?: string; devPorts?: number[]; leise?: boolean; vorwaermen?: boolean; chat?: ChatErsatz; dienste?: DiensteErsatz; nutzung?: NutzungErsatz; diktat?: DiktatErsatz }
 
 export async function baueServer(opt: Optionen = {}) {
   const port = opt.port ?? 3250;
@@ -190,6 +191,8 @@ export async function baueServer(opt: Optionen = {}) {
   await terminalRouten(app, { wurzeln, chat: opt.chat });
   await diensteRouten(app, { ersatz: opt.dienste });
   await nutzungRouten(app, { ersatz: opt.nutzung });
+  // register statt Aufruf: der Audio-Parser gilt so nur für diese Routen
+  await app.register(diktatRouten, { ersatz: opt.diktat });
   await archivRouten(app, { nachAenderung: veraltet });
   await einstellungenRouten(app, { nachAenderung: verwerfen });
   await skillRouten(app, { nachAenderung: veraltet });

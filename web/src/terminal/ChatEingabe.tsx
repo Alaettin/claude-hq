@@ -1,8 +1,9 @@
 // Eingabe unten im Chat: mehrzeiliges Feld, Modell- und Modus-Auswahl, Senden oder Stoppen.
 import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp, Check, ChevronDown, ImagePlus, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ImagePlus, LoaderCircle, Mic, RotateCcw, Square, X } from "lucide-react";
 import { FAMILIE } from "../team/modelle.tsx";
 import { bildUrl } from "./ChatBilder.tsx";
+import type { Diktat } from "./diktat.ts";
 import type { EntwurfBild } from "./entwurf.ts";
 import { useHandy } from "../handy.ts";
 import { CHAT_MODELLE, CHAT_MODI, type ChatModell, type ChatModus, type ChatZustand } from "./chat-typen.ts";
@@ -37,6 +38,12 @@ interface Props {
   onDateien: (dateien: File[]) => void;
   onBildWeg: (id: string) => void;
   onTaste: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Das Feld hatte den Fokus, seine Schreibmarke ist also gemeint */
+  onFokus: () => void;
+  diktat: Diktat;
+  /** Aufnehmen, fertig oder erneut versuchen, je nach Zustand */
+  onDiktat: () => void;
+  onDiktatWeg: () => void;
   onSenden: () => void;
   onStopp: () => void;
   onModell: (m: ChatModell) => void;
@@ -113,11 +120,12 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
               {p.beschaeftigt && <li className="text-[12px] text-leise" role="status">Bild wird verkleinert</li>}
             </ul>
           )}
-          <textarea ref={setzen} value={p.text} onChange={(e) => p.setText(e.target.value)} onKeyDown={p.onTaste} onPaste={einfuegen}
+          <textarea ref={setzen} value={p.text} onChange={(e) => p.setText(e.target.value)} onKeyDown={p.onTaste} onPaste={einfuegen} onFocus={p.onFokus}
             disabled={p.gesperrt} rows={1} placeholder={platzhalter} aria-label="Nachricht an Claude" spellCheck={false} enterKeyHint={handy ? "enter" : undefined}
             style={{ lineHeight: `${ZEILE_PX}px`, outline: "none" /* den Fokus zeigt der Rahmen der ganzen Box */ }}
             className="block max-h-[240px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14.5px] handy:text-[16px] text-text outline-none placeholder:text-still focus-visible:outline-none disabled:cursor-not-allowed" />
           <div className={`flex items-center gap-1.5 rounded-b-[15px] px-2 pt-1.5 pb-2 ${p.gesperrt ? "" : "bg-[rgb(var(--m)/0.06)]"}`}>
+            {p.diktat.phase !== "aus" ? <DiktatLeiste d={p.diktat} onWeiter={p.onDiktat} onWeg={p.onDiktatWeg} /> : <>
             <Auswahl<ChatModell> label="Modell" wert={p.zustand.modell} gesperrt={p.gesperrt} werte={CHAT_MODELLE}
               zeige={(m) => ({ wort: FAMILIE[m].wort, farbe: FAMILIE[m].farbe, unter: FAMILIE[m].wofuer })} onWahl={p.onModell} />
             <Auswahl<ChatModus> label="Modus" wert={p.zustand.modus} gesperrt={p.gesperrt} werte={CHAT_MODI}
@@ -127,6 +135,10 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
                 onChange={(e) => waehlen(e.currentTarget)} className="sr-only" />
               <ImagePlus size={15} aria-hidden />
             </label>
+            <button type="button" onClick={p.onDiktat} disabled={p.gesperrt} aria-label="Diktieren" title="Diktieren"
+              className="grid h-8 w-8 handy:h-10 handy:w-10 shrink-0 place-items-center rounded-full border border-linie-stark text-leise hover:bg-white/[0.07] hover:text-text disabled:opacity-50">
+              <Mic size={15} aria-hidden />
+            </button>
             <span className={`ml-auto hidden pr-2 text-[11.5px] text-still ${p.gesperrt ? "" : "@[860px]:inline"}`}>
               <kbd className="text-leise">Enter</kbd> senden, <kbd className="text-leise">Umschalt+Enter</kbd> neue Zeile, <kbd className="text-leise">Umschalt+Tab</kbd> Modus
             </span>
@@ -140,12 +152,60 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
               className={`${arbeitet ? "" : "ml-auto"} grid h-8 w-8 handy:h-10 handy:w-10 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#5ee6ff,#9b7bff)] text-[#071021] shadow-[0_0_18px_-6px_rgb(94_230_255/0.8)] transition-[filter,opacity] hover:brightness-110 disabled:opacity-30 disabled:shadow-none ${p.gesperrt || arbeitet ? "" : "@[860px]:ml-0"}`}>
               <ArrowUp size={16} strokeWidth={2.5} aria-hidden />
             </button>
+            </>}
           </div>
         </div>
       </div>
     </div>
   );
 });
+
+const LEISTE_KNOPF = "flex h-8 handy:h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 handy:px-4 text-[13px] handy:text-[14px]";
+
+/**
+ * Ersetzt während eines Diktats die ganze Knopfzeile: links weg damit, rechts (wo sonst Senden sitzt) weiter.
+ * Beide Knöpfe tragen Worte, ein Symbol allein war als „Abbrechen“ missverständlich.
+ */
+function DiktatLeiste({ d, onWeiter, onWeg }: { d: Exclude<Diktat, { phase: "aus" }>; onWeiter: () => void; onWeg: () => void }) {
+  const leiste = useRef<HTMLDivElement>(null);
+  // Der gedrückte Knopf verschwindet beim Wechsel; ohne neuen Fokus kämen Enter und Esc nirgends an.
+  // Auf die Leiste, nicht auf einen Knopf: sonst träfe ein gehaltenes Enter nach „Fertig“ gleich „Abbrechen“
+  useLayoutEffect(() => {
+    const da = document.activeElement;
+    if (!da || da === document.body || leiste.current?.contains(da)) leiste.current?.focus({ preventScroll: true });
+  }, [d.phase]);
+  const nimmtAuf = d.phase === "nimmtAuf";
+  const gescheitert = d.phase === "gescheitert";
+  return (
+    <div ref={leiste} role="group" aria-label="Diktat" tabIndex={-1} className="flex min-w-0 flex-1 items-center gap-2 outline-none focus-visible:outline-none"
+      onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target === e.currentTarget && nimmtAuf) { e.preventDefault(); onWeiter(); } }}>
+      <button type="button" onClick={onWeg} title={gescheitert ? undefined : "Esc"}
+        className={`${LEISTE_KNOPF} border border-linie-stark text-leise hover:bg-white/[0.07] hover:text-text`}>
+        <X size={14} aria-hidden />{nimmtAuf || gescheitert ? "Verwerfen" : "Abbrechen"}
+      </button>
+      <span className={`flex min-w-0 flex-1 items-center justify-center gap-2 text-[13px] ${gescheitert ? "text-warn" : "text-leise"}`}>
+        {nimmtAuf ? <><span className="puls relative block h-2 w-2 shrink-0 rounded-full bg-alarm text-alarm" aria-hidden /><Laufzeit seit={d.seit} /></>
+          : !gescheitert && <LoaderCircle size={15} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />}
+        <span role="status" className={nimmtAuf ? "sr-only" : "truncate"}>
+          {nimmtAuf ? "Aufnahme läuft" : d.phase === "fragt" ? "Mikrofon wird geöffnet" : gescheitert ? "Nicht umgewandelt" : "Wird zu Text"}
+        </span>
+      </span>
+      {(nimmtAuf || gescheitert) && (
+        <button type="button" onClick={onWeiter} title={nimmtAuf ? "Aufnahme beenden und als Text einfügen (Enter)" : undefined}
+          className={`${LEISTE_KNOPF} bg-[linear-gradient(135deg,#5ee6ff,#9b7bff)] font-medium text-[#071021] hover:brightness-110`}>
+          {nimmtAuf ? <><Check size={15} strokeWidth={2.5} aria-hidden />Fertig</> : <><RotateCcw size={14} aria-hidden />Erneut</>}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Laufzeit({ seit }: { seit: number }) {
+  const [jetzt, setJetzt] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setJetzt(Date.now()), 500); return () => clearInterval(t); }, []);
+  const s = Math.max(0, Math.floor((jetzt - seit) / 1000));
+  return <span className="font-mono text-[14px] text-text tabular-nums" aria-hidden>{Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}</span>;
+}
 
 /**
  * Vorschaubild über dem Feld. Die Data-URL entsteht einmal je Bild (useMemo am Bildobjekt, das sich beim Tippen nicht ändert),

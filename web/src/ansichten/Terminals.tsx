@@ -11,6 +11,7 @@ import { schnellstartOeffnen, terminalStarten } from "../Schnellstart.tsx";
 import { TeamLeiste } from "../team/TeamLeiste.tsx";
 import { Bereich } from "../terminal/Bereich.tsx";
 import { HandyKopf } from "../terminal/HandyKopf.tsx";
+import * as diktat from "../terminal/diktat.ts";
 import * as entwurf from "../terminal/entwurf.ts";
 import {
   abgleichen, aktiverTab, entfernen, laden as layoutLaden, richtungWechseln, seiteAktivieren, speichern as layoutSpeichern,
@@ -100,6 +101,8 @@ export function Terminals() {
     setListe((l) => l.map((t) => (t.id === id ? { ...t, laeuft: false, code, ende: Date.now() } : t))), []);
   const verschwunden = useCallback((id: string) => {
     setListe((l) => l.filter((t) => t.id !== id));
+    // Zuerst das Diktat: sein Text legte den Entwurf sonst wieder an
+    diktat.verwerfen(id);
     entwurf.entfernen(id);
     setLayout((x) => entfernen(x, id));
   }, []);

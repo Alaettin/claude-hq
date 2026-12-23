@@ -17,6 +17,7 @@ Ziel, Entscheidungen und Stolperfallen stehen in der Outline-Akte `13 Claude HQ`
 | `server/sitzungen/` | Live-Sitzungen und Verlauf aus den JSONL-Dateien von Claude Code |
 | `server/archiv*.ts` | Archivieren und Wiederherstellen von Projekten, Memory, Skills |
 | `server/chat.ts`, `terminal.ts`, `bild.ts` | Chat über das Agent-SDK, node-pty-Terminals, Bilder über Codex CLI |
+| `server/diktat.ts` | Diktat: Aufnahme aus dem Browser lokal in Text (ffmpeg, `whisper-cli` je Aufnahme), Browserseite in `web/src/terminal/diktat.ts` |
 | `web/src/` | React 19, Tailwind 4; `ansichten/` je Seite, `daten.ts` holt Stand und Live-SSE |
 | `test/` | Vitest, eine Datei je Bereich |
 
@@ -42,6 +43,7 @@ npm test            # Vitest, ganze Suite
 npm run typecheck
 npm run build       # Oberfläche nach dist/
 npm start           # Server ohne Watch, liefert dist/ aus
+npm run diktat:einrichten   # einmalig: Whisper und Modelle nach ~/.claude-hq/whisper (1,3 GB)
 start.bat           # Desktop-Start: läuft HQ schon, nur Browser öffnen, sonst bauen und starten
 ```
 

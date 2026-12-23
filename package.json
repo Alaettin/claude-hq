@@ -9,6 +9,7 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "schnappschuss": "tsx server/schnappschuss.ts",
+    "diktat:einrichten": "node scripts/diktat-einrichten.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
