@@ -31,7 +31,7 @@ function attrappe() {
   let warte: { ok: (r: IteratorResult<Roh>) => void; nein: (e: Error) => void } | null = null;
   let zu = false;
   const a = {
-    optionen: [] as Roh[], gelesen: [] as unknown[], unterbrochen: 0, geschlossen: 0, aufrufe: 0,
+    optionen: [] as Roh[], gelesen: [] as unknown[], prioritaeten: [] as unknown[], hintergrund: [] as unknown[], unterbrochen: 0, geschlossen: 0, aufrufe: 0,
     modusHaken: undefined as undefined | ((m: string) => Promise<void>), modellHaken: undefined as undefined | ((m: string) => Promise<void>),
     schiebe(m: Roh) { if (warte) { const w = warte; warte = null; w.ok({ value: m, done: false }); } else eingang.push(m); },
     ende() { zu = true; if (warte) { const w = warte; warte = null; w.ok({ value: undefined, done: true }); } },
@@ -41,13 +41,14 @@ function attrappe() {
       a.aufrufe++;
       a.optionen.push(p.options);
       zu = false;
-      void (async () => { for await (const m of p.prompt) a.gelesen.push(m.message.content); })();
+      void (async () => { for await (const m of p.prompt) { a.gelesen.push(m.message.content); a.prioritaeten.push(m.priority); } })();
       return {
         [Symbol.asyncIterator]: () => ({
           next: (): Promise<IteratorResult<Roh>> => eingang.length ? Promise.resolve({ value: eingang.shift()!, done: false })
             : zu ? Promise.resolve({ value: undefined, done: true }) : new Promise((ok, nein) => { warte = { ok, nein }; }),
         }),
         interrupt: async () => { a.unterbrochen++; },
+        backgroundTasks: async (id?: string) => { a.hintergrund.push(id); return true; },
         setPermissionMode: async (m: string) => { await a.modusHaken?.(m); },
         setModel: async (m: string) => { await a.modellHaken?.(m); },
         close: () => { a.geschlossen++; },
@@ -198,6 +199,86 @@ describe("W1 und W2 im Entwurfsspeicher", () => {
     entwurf.abgeschickt("t", "Frage", ["1"]);
     expect(entwurf.holen("t").text).toBe("Frage und mehr");
     expect(entwurf.holen("t").bilder.map((x) => x.id)).toEqual(["2"]);
+  });
+});
+
+describe("Zwischenruf wirkt sofort", () => {
+  const init = { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
+  const werkzeug = (id: string, name: string, eltern: string | null = null) =>
+    ({ type: "assistant", parent_tool_use_id: eltern, message: { id: `m-${id}`, content: [{ type: "tool_use", id, name, input: { a: 1 } }] } });
+  const start = async (...msgs: Roh[]) => {
+    const a = attrappe();
+    const { s } = baue(a);
+    s.nachricht("erste");
+    for (const m of msgs) a.schiebe(m);
+    await tick();
+    return { a, s };
+  };
+
+  it("vor dem Beginn des Zuges next, sonst überholt er die erste Nachricht; im laufenden Text now", async () => {
+    const { a, s } = await start();
+    s.nachricht("früh");
+    a.schiebe(init);
+    await tick();
+    s.nachricht("im Text");
+    await tick();
+    expect(a.prioritaeten).toEqual([undefined, "next", "now"]);
+    expect(a.hintergrund).toEqual([]);
+    s.beenden();
+  });
+
+  it("laufender Befehl und Agent gehen in den Hintergrund, nicht aber Schritte des Agenten", async () => {
+    const { a, s } = await start(init, werkzeug("b1", "Bash"), werkzeug("a1", "Agent"), werkzeug("b2", "Bash", "a1"));
+    s.nachricht("ruf");
+    await tick();
+    expect(a.hintergrund).toEqual(["b1", "a1"]);
+    expect(a.prioritaeten).toEqual([undefined, "next"]);
+    expect(a.unterbrochen).toBe(0);
+    s.beenden();
+  });
+
+  it("task_started nach dem Zwischenruf holt das Verlegen nach, ohne Zwischenruf passiert nichts", async () => {
+    const { a, s } = await start(init, werkzeug("b1", "Bash"), { type: "system", subtype: "task_started", tool_use_id: "b1" });
+    expect(a.hintergrund).toEqual([]);
+    s.nachricht("ruf");
+    a.schiebe({ type: "system", subtype: "task_started", tool_use_id: "b1" });
+    await tick();
+    expect(a.hintergrund).toEqual(["b1", "b1"]);
+    s.beenden();
+  });
+
+  it("offene Freigabe der Hauptebene: now, auch wenn das Werkzeug ein Befehl ist", async () => {
+    const { a, s } = await start(init, werkzeug("b1", "Bash"));
+    void a.optionen[0]!.canUseTool("Bash", {}, { signal: new AbortController().signal, toolUseID: "b1" });
+    s.nachricht("ruf");
+    await tick();
+    expect(a.prioritaeten.at(-1)).toBe("now");
+    s.beenden();
+  });
+
+  it("die Marke fällt mit der nächsten Antwort der Hauptebene, nicht mit der eines Agenten", async () => {
+    const { a, s } = await start(init, werkzeug("b1", "Bash"));
+    s.nachricht("ruf");
+    a.schiebe({ type: "stream_event", parent_tool_use_id: "a1", event: { type: "message_start", message: { id: "x" } } });
+    await tick();
+    expect(nutzer(s)[1]!.eingereiht).toBe(true);
+    a.schiebe({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "y" } } });
+    await tick();
+    expect(nutzer(s)[1]!.eingereiht).toBe(false);
+    s.beenden();
+  });
+
+  it("vom Zwischenruf beendeter Zug zeigt weder Abschluss noch Fehler, ein echter Fehler schon", async () => {
+    const { a, s } = await start(init);
+    s.nachricht("ruf");
+    a.schiebe({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "aborted_streaming", usage: {} });
+    await tick();
+    expect(s.stand().eintraege.map((e) => e.art)).toEqual(["nutzer", "nutzer"]);
+    expect(s.stand().zustand.arbeitet).toBe(true);
+    a.schiebe({ type: "result", subtype: "error_during_execution", is_error: true, terminal_reason: "model_error", usage: {} });
+    await tick();
+    expect(s.stand().eintraege.map((e) => e.art)).toEqual(["nutzer", "nutzer", "abschluss", "hinweis"]);
+    s.beenden();
   });
 });
 

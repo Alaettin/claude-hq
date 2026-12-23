@@ -57,7 +57,7 @@ function Nutzer({ e, zeit }: { e: NutzerEintrag; zeit: string | null }) {
         <span className="sr-only">Du: </span>
         {e.text && <p className="text-[14.5px] whitespace-pre-wrap break-words text-text">{e.text}</p>}
         {e.bilder?.length ? <NutzerBilder bilder={e.bilder} /> : null}
-        {e.eingereiht && <p className="mt-1 text-[11.5px] text-still">wird beim nächsten Schritt berücksichtigt</p>}
+        {e.eingereiht && <p className="mt-1 text-[11.5px] text-still">wird sofort berücksichtigt</p>}
       </div>
       <span className="w-10 pt-3 text-right text-[11px] text-still zahl">{zeit}</span>
     </li>

@@ -87,6 +87,8 @@ const kuerzen = (s: string) => (s.length > ERGEBNIS_MAX ? `${s.slice(0, ERGEBNIS
 // ---------------------------------------------------------------------------------------------------------------------
 const HUELLE = /<(command-name|command-message|command-args|local-command-stdout|local-command-caveat|system-reminder)>[\s\S]*?<\/\1>/g;
 
+const HINTERGRUND_FAEHIG = new Set(["Bash", "PowerShell", "Agent", "Task"]);
+
 export class ChatLog {
   eintraege: ChatEintrag[];
   zustand: ChatZustand;
@@ -103,6 +105,8 @@ export class ChatLog {
    * in den laufenden Zug eingebaut (zwei Nachrichten, ein result), dann bliebe der Zähler hängen.
    */
   offen = 0;
+  /** Zwischen init und result: Claude hat die Nachricht des Zuges schon übernommen */
+  zugLaeuft = false;
   /** Sobald die CLI Zustandsereignisse liefert, beendet nur noch idle (nicht das result) den Lauf: Hintergrund-Agenten laufen danach weiter */
   private zustandGesehen = false;
   /** Modi, die Claude gemeldet hat und die HQ nicht kennt: je Wert nur ein Hinweis */
@@ -172,12 +176,14 @@ export class ChatLog {
       if (msg.state === "running" && !this.zustand.arbeitet) add(this.zustandSetzen({ arbeitet: true }));
       else if (msg.state === "idle") {
         this.offen = 0;
+        this.zugLaeuft = false;
         for (const op of this.offeneSchliessen()) add(op);
         for (const op of this.eingereihtLoesen()) add(op);
         if (this.zustand.arbeitet) add(this.zustandSetzen({ arbeitet: false }));
       }
       return;
     }
+    if (msg.subtype === "init") this.zugLaeuft = true;
     // Jeder Zug beginnt mit init: eine nach Abbruch eingereihte Nachricht läuft damit als eigener Zug an
     if (msg.subtype === "init" && this.offen > 0 && !this.zustand.arbeitet) add(this.zustandSetzen({ arbeitet: true }));
     if (msg.subtype !== "status" && msg.subtype !== "init") return;
@@ -199,6 +205,8 @@ export class ChatLog {
     if (!ev) return;
     const eltern = (msg.parent_tool_use_id as string | null | undefined) ?? "";
     if (ev.type === "message_start") {
+      // Eine neue Antwort der Hauptebene kennt alle bis dahin geschickten Zwischenrufe
+      if (!eltern) for (const op of this.eingereihtLoesen()) add(op);
       const mid = ev.message?.id as string | undefined;
       if (mid) {
         // Die vorige Nachricht dieser Ebene ist durch; ihre Merker werden nicht mehr gebraucht
@@ -301,7 +309,11 @@ export class ChatLog {
   private ergebnis(msg: Roh, add: (o: ChatOp | null) => void) {
     const eigen = this.eigenerAbbruch;
     this.eigenerAbbruch = false;
-    if (!eigen) {
+    this.zugLaeuft = false;
+    // Ein Zwischenruf hat den Zug beendet: Claude macht im nächsten Zug weiter, das ist weder Abschluss noch Fehler
+    const durchZwischenruf = typeof msg.terminal_reason === "string" && msg.terminal_reason.startsWith("aborted")
+      && this.eintraege.some((e) => e.art === "nutzer" && e.eingereiht);
+    if (!eigen && !durchZwischenruf) {
       const fehler = !!msg.is_error || (typeof msg.subtype === "string" && msg.subtype.startsWith("error"));
       const u = msg.usage ?? {};
       add(this.neu({
@@ -334,6 +346,11 @@ export class ChatLog {
       }
     }
     return ops;
+  }
+
+  /** Laufende Befehle und Agenten der Hauptebene, die sich in den Hintergrund legen lassen */
+  laufendeAufgaben(): string[] {
+    return this.eintraege.flatMap((e) => e.art === "werkzeug" && !e.fertig && !e.eltern && e.eingabe && HINTERGRUND_FAEHIG.has(e.name) ? [e.id] : []);
   }
 
   /** Marke „eingereiht“ an den ältesten n Nutzer-Einträgen löschen (n = 0: an allen) */
@@ -381,6 +398,7 @@ export async function ladeVerlauf(
 // ---------------------------------------------------------------------------------------------------------------------
 export interface AbfrageStrom extends AsyncIterable<Roh> {
   interrupt?(): Promise<unknown>;
+  backgroundTasks?(werkzeugId?: string): Promise<boolean>;
   setPermissionMode?(modus: string): Promise<unknown>;
   setModel?(modell?: string): Promise<unknown>;
   close?(): void;
@@ -546,12 +564,19 @@ export function chatSitzung(o: ChatOptionen) {
 
   const q = (o.abfrage ?? sdkAbfrage)({ prompt: strom, options: optionen });
 
+  // Wie Strg+B im Terminal: der Aufruf kehrt sofort zurück, der Befehl läuft weiter und meldet sich später.
+  // Scheitert es, wartet der Zwischenruf wie bisher auf das Ende des Werkzeugs, die Marke bleibt solange stehen.
+  const inHintergrund = (id: string) => { void Promise.resolve(q.backgroundTasks?.(id)).catch(() => {}); };
+
   void (async () => {
     let code = 0;
     try {
       for await (const msg of q) {
         if (msg?.type === "system" && msg.subtype === "init" && typeof msg.session_id === "string") o.onSitzung?.(msg.session_id);
         aus(log.verarbeite(msg));
+        // Ein Befehl lässt sich erst ab task_started verlegen (gemessen rund 3 s nach dem Aufruf): für einen früheren Zwischenruf nachholen
+        if (msg?.type === "system" && msg.subtype === "task_started" && log.laufendeAufgaben().includes(msg.tool_use_id)
+          && log.eintraege.some((e) => e.art === "nutzer" && e.eingereiht)) inHintergrund(msg.tool_use_id);
       }
     } catch (e) {
       code = 1;
@@ -577,14 +602,20 @@ export function chatSitzung(o: ChatOptionen) {
       if ("fehler" in geprueft) { aus([log.hinweis(geprueft.fehler, "fehler")]); return { ok: false, grund: geprueft.fehler.replace(/^Nachricht abgelehnt: /, "") }; }
       const bs = geprueft.bilder;
       if (!t.trim() && !bs.length) return { ok: false, grund: "Die Nachricht ist leer" };
-      // Zwischenruf: Das SDK stellt ihn hinter den laufenden Zug (eigenes result), die Marke zeigt das bis dahin
+      // Zwischenruf: wirkt sofort, die Marke steht, bis Claudes nächste Antwort beginnt.
+      // Laufende Befehle und Agenten gehen in den Hintergrund, "next" kommt dann direkt danach an ("now" würde Agenten abbrechen).
+      // Sonst bricht "now" Text, Denken oder eine offene Freigabe ab. Vor init nie "now": es würde die erste Nachricht überholen.
       const zwischen = log.zustand.arbeitet;
+      const aufgaben = zwischen ? log.laufendeAufgaben() : [];
+      const freigabeOffen = [...wartend.keys()].some((id) => { const e = log.hole(id); return e?.art === "freigabe" && !e.eltern; });
+      const vorrang = log.zugLaeuft && (freigabeOffen || !aufgaben.length) ? "now" : "next";
       log.offen++;
       aus([log.neu({ id: log.nextId("n"), art: "nutzer", text: t, zeit: Date.now(), ...(bs.length ? { bilder: bs } : {}), ...(zwischen ? { eingereiht: true } : {}) }), log.zustandSetzen({ arbeitet: true })]);
       const content = bs.length
         ? [...(t.trim() ? [{ type: "text", text: t }] : []), ...bs.map((b) => ({ type: "image", source: { type: "base64", media_type: b.typ, data: b.daten } }))]
         : t;
-      strom.schiebe({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, ...(zwischen ? { priority: "next" } : {}) });
+      for (const id of aufgaben) inHintergrund(id);
+      strom.schiebe({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, ...(zwischen ? { priority: vorrang } : {}) });
       return { ok: true };
     },
     async abbrechen() {

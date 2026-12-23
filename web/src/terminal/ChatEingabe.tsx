@@ -136,7 +136,7 @@ export const ChatEingabe = forwardRef<HTMLTextAreaElement, Props>(function ChatE
                 <Square size={12} fill="currentColor" aria-hidden />
               </button>
             )}
-            <button type="button" onClick={p.onSenden} disabled={p.gesperrt || leer || p.sendet} aria-label="Senden (Enter)" title={arbeitet ? "Zwischenruf senden (Enter), wird beim nächsten Schritt berücksichtigt" : "Senden (Enter)"}
+            <button type="button" onClick={p.onSenden} disabled={p.gesperrt || leer || p.sendet} aria-label="Senden (Enter)" title={arbeitet ? "Zwischenruf senden (Enter), wird sofort berücksichtigt" : "Senden (Enter)"}
               className={`${arbeitet ? "" : "ml-auto"} grid h-8 w-8 handy:h-10 handy:w-10 shrink-0 place-items-center rounded-full bg-[linear-gradient(135deg,#5ee6ff,#9b7bff)] text-[#071021] shadow-[0_0_18px_-6px_rgb(94_230_255/0.8)] transition-[filter,opacity] hover:brightness-110 disabled:opacity-30 disabled:shadow-none ${p.gesperrt || arbeitet ? "" : "@[860px]:ml-0"}`}>
               <ArrowUp size={16} strokeWidth={2.5} aria-hidden />
             </button>

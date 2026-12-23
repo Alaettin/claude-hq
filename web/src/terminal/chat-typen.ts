@@ -39,7 +39,7 @@ interface Basis {
 }
 
 /** Was der Nutzer geschrieben hat */
-/** eingereiht: während der Arbeit geschickt, wird erst im nächsten Zug berücksichtigt (der Server löscht die Marke, sobald der laufende Zug endet) */
+/** eingereiht: während der Arbeit geschickt, noch nicht bei Claude angekommen (der Server löscht die Marke, sobald die nächste Antwort beginnt) */
 export interface NutzerEintrag extends Basis { art: "nutzer"; text: string; eingereiht?: boolean; bilder?: ChatBild[] }
 /** Antworttext von Claude (Markdown), wächst per delta, bis fertig */
 export interface TextEintrag extends Basis { art: "text"; text: string; fertig: boolean }

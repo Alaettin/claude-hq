@@ -27,7 +27,7 @@ const KUERZEL: [string, string][] = [
   ["Strg+Tab, Strg+Umschalt+Tab", "Tab im aktiven Bereich wechseln (Alt+Bild auf/ab als Ausweich)"],
   ["Strg+\\ oder Alt+S", "Ansicht teilen oder Teilung aufheben"],
   ["Strg+Umschalt+\\ oder Alt+Umschalt+S", "Teilung zwischen nebeneinander und untereinander wechseln"],
-  ["Enter (im Chat)", "Nachricht senden, auch während Claude arbeitet (wirkt beim nächsten Schritt); bei offener Freigabe und leerem Feld: erlauben"],
+  ["Enter (im Chat)", "Nachricht senden, auch während Claude arbeitet (wirkt sofort); bei offener Freigabe und leerem Feld: erlauben"],
   ["Umschalt+Enter (im Chat)", "Neue Zeile im Eingabefeld"],
   ["Umschalt+Tab (im Chat)", "Modus wechseln: Nachfragen, Edits annehmen, Auto, Planen"],
   ["Esc (im Chat)", "Freigabe ablehnen, sonst die laufende Antwort stoppen"],
